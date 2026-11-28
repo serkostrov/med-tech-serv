@@ -265,7 +265,7 @@ function TaskTable({ tasks, equipment, engineers, onOpen, selectedTaskIds, onTog
               <td data-label="№ задачи"><button className="text-button" onClick={(event) => { event.stopPropagation(); onOpen(task.id); }} type="button">{task.number}</button></td>
               <td className="cell-wide" data-label="Задача"><strong>{task.title}</strong></td>
               <td data-label="Площадка">{task.customer?.siteName ? <EntityLink target={task.siteId ? { kind: "site", id: task.siteId } : undefined}>{task.customer.siteName}</EntityLink> : "Не выбрана"}</td>
-              <td data-label="Прибор">{task.equipmentId ? <EntityLink target={{ kind: "equipment", id: task.equipmentId }}>{task.equipmentLabel ? `${task.equipmentLabel.model ?? "Прибор"} · S/N ${task.equipmentLabel.serialNumber}` : device ? `${device.model} · S/N ${device.serialNumber}` : "Прибор"}</EntityLink> : "Не выбран"}</td>
+              <td data-label="Прибор">{task.equipmentId ? <EntityLink target={{ kind: "equipment", id: task.equipmentId }}>{task.equipmentLabel ? `${task.equipmentLabel.model ?? "Прибор"} · S/N ${task.equipmentLabel.serialNumber}` : device ? `${device.model} · S/N ${device.serialNumber}` : "Прибор"}</EntityLink> : "Не выбран"}{task.extraEquipmentIds?.length ? <small className="task-extra-equipment-count"> + ещё {task.extraEquipmentIds.length}</small> : null}</td>
               <td data-label="Срок">{formatTaskDate(task.periodTo)}{task.priority === "urgent" ? <span className="task-registry-row__flag">срочно</span> : null}{task.workModifier === "G" ? <span className="task-registry-row__flag task-registry-row__flag--guarantee">гарантия</span> : null}{task.isOverdue ? <span className="task-registry-row__flag">просрочена</span> : null}</td>
               <td data-label="Инженер">{task.engineerId ? <EntityLink target={{ kind: "engineer", id: task.engineerId }}>{task.engineerName ?? engineers.find((engineer) => engineer.id === task.engineerId)?.fullName ?? "Инженер"}</EntityLink> : "Не назначен"}</td>
               <td data-label="Статус"><StatusBadge tone={taskStatusTone(task.status)}>{TASK_STATUS_LABELS[task.status] ?? "Статус"}</StatusBadge></td>
@@ -276,6 +276,38 @@ function TaskTable({ tasks, equipment, engineers, onOpen, selectedTaskIds, onTog
       </table>
     </div>
   );
+}
+
+/**
+ * Ещё приборы в задаче (0077, Сергей 28.11: «можно ли в задачу включить несколько приборов»).
+ * Основной прибор задаёт площадку и плательщика; здесь — остальные приборы того же обращения.
+ */
+function ExtraEquipmentPicker({ equipment, mainId, selectedIds, onChange, adding, onAdding }: {
+  readonly equipment: readonly EquipmentApiRecord[];
+  readonly mainId: string;
+  readonly selectedIds: readonly string[];
+  readonly onChange: (ids: readonly string[]) => void;
+  readonly adding: boolean;
+  readonly onAdding: (adding: boolean) => void;
+}) {
+  const chosen = selectedIds.filter((id) => id !== mainId)
+    .map((id) => equipment.find((item) => item.id === id))
+    .filter((device): device is EquipmentApiRecord => Boolean(device));
+  const left = equipment.filter((item) => item.id !== mainId && !selectedIds.includes(item.id));
+  return <div className="equipment-picker equipment-picker--extra field-wide">
+    <span className="equipment-picker__label">Ещё приборы{chosen.length ? ` · ${chosen.length}` : ""}</span>
+    {chosen.map((device) => <div className="equipment-picker__selected" key={device.id}>
+      <p className="equipment-picker__result">
+        <strong>{device.manufacturer} {device.model}</strong>
+        <span>S/N {device.serialNumber} · {device.site ?? "площадка не указана"}</span>
+      </p>
+      <Button onClick={() => onChange(selectedIds.filter((id) => id !== device.id))} type="button" variant="secondary">Убрать</Button>
+    </div>)}
+    {adding ? <>
+      <EquipmentFolderPicker allowCreate={false} equipment={left} onSelect={(device) => { onChange([...selectedIds, device.id]); onAdding(false); }} />
+      <div><Button onClick={() => onAdding(false)} type="button" variant="secondary">Не добавлять</Button></div>
+    </> : <p className="equipment-picker__hint">{chosen.length ? "Счётчик, план ТО и плательщик — по основному прибору." : "Если в обращении несколько приборов, добавьте остальные."} <button className="text-button" disabled={left.length === 0} onClick={() => onAdding(true)} type="button">+ Добавить прибор</button></p>}
+  </div>;
 }
 
 function TaskCreationForm({ open, equipment, sites, workTypes, engineers = [], canAssignEngineer = false, initialTitle = "", initialWorkTypeCode, initialComment = "", initialEquipment, mail, onOpenChange, onCreated, onEquipmentAttached }: {
@@ -323,6 +355,10 @@ function TaskCreationForm({ open, equipment, sites, workTypes, engineers = [], c
   const [partsWarranty, setPartsWarranty] = useState(false);
   const [partsForSale, setPartsForSale] = useState(false);
   const [pickingEquipment, setPickingEquipment] = useState(true);
+  // Ещё приборы в том же обращении (Сергей, 28.11): основной выбирают первым, от него
+  // площадка и плательщик; остальные только перечисляются в задаче.
+  const [extraEquipmentIds, setExtraEquipmentIds] = useState<readonly string[]>([]);
+  const [addingExtraEquipment, setAddingExtraEquipment] = useState(false);
   const [createdEquipment, setCreatedEquipment] = useState<EquipmentApiRecord | null>(null);
   const [busy, setBusy] = useState(false);
   const equipmentOptions = useMemo(() => {
@@ -390,6 +426,8 @@ function TaskCreationForm({ open, equipment, sites, workTypes, engineers = [], c
     setPartsForSale(false);
     setCreatedEquipment(null);
     setEquipmentId("");
+    setExtraEquipmentIds([]);
+    setAddingExtraEquipment(false);
     setInitiatorContactId("");
     setSiteContactId("");
     setPickingEquipment(true);
@@ -550,6 +588,9 @@ function TaskCreationForm({ open, equipment, sites, workTypes, engineers = [], c
           ? { extraWorkTypeCodes: extraWorkTypes.filter((code) => code !== workTypeCode) }
           : {}),
         equipmentId: selectedEquipment.id,
+        ...(extraEquipmentIds.filter((id) => id !== selectedEquipment.id).length
+          ? { extraEquipmentIds: extraEquipmentIds.filter((id) => id !== selectedEquipment.id) }
+          : {}),
         siteId: selectedEquipment.siteId,
         payerId: selectedEquipment.payerId,
         ...(initiatorContactId ? { initiatorContactId } : {}),
@@ -618,6 +659,14 @@ function TaskCreationForm({ open, equipment, sites, workTypes, engineers = [], c
           <EquipmentFolderPicker equipment={equipmentOptions} onSelect={selectEquipment} />
         )}
       </div>
+      {selectedEquipment && !pickingEquipment ? <ExtraEquipmentPicker
+        adding={addingExtraEquipment}
+        equipment={equipmentOptions}
+        mainId={selectedEquipment.id}
+        onAdding={setAddingExtraEquipment}
+        onChange={setExtraEquipmentIds}
+        selectedIds={extraEquipmentIds}
+      /> : null}
       <h3 className="task-form-step field-wide"><span>2</span>Клиент</h3>
       <label className="field-wide field-pair">Клиент (контакт на площадке)
         <Select
@@ -868,6 +917,11 @@ export function TaskCard({ card, workTypes = [], onBack, onChanged, onOpenRelate
   const [resultEditing, setResultEditing] = useState(false);
   const [overviewEditing, setOverviewEditing] = useState(false);
   const [editWorkTypes, setEditWorkTypes] = useState<readonly string[]>([]);
+  // Ещё приборы задачи (0077): координатор добавляет и убирает их отдельным окном.
+  const [devicesEditing, setDevicesEditing] = useState(false);
+  const [deviceOptions, setDeviceOptions] = useState<readonly EquipmentApiRecord[] | null>(null);
+  const [editDeviceIds, setEditDeviceIds] = useState<readonly string[]>([]);
+  const [addingDevice, setAddingDevice] = useState(false);
   // Вкладки карточки: свойства, работа и акт (результат и файлы), запчасти, письмо клиента, история.
   // «Свойства» — вкладка, а не правая колонка (просьба 17.11); инженер сразу попадает в «Работу и акт».
   const [detailTab, setDetailTab] = useState<"props" | "work" | "parts" | "history" | "mail">(initialTab === "history" ? "history" : initialTab === "parts" ? "parts" : initialTab === "mail" ? "mail" : initialTab === "overview" && !card.isTaskEngineer ? "props" : "work");
@@ -1059,6 +1113,36 @@ export function TaskCard({ card, workTypes = [], onBack, onChanged, onOpenRelate
       await onChanged();
     } catch (saveError) {
       toast.error(saveError instanceof Error ? saveError.message : "Не получилось сохранить запчасти");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const openDevicesEditing = () => {
+    setFormError(null);
+    setEditDeviceIds(task.extraEquipmentIds ?? []);
+    setAddingDevice(false);
+    setDevicesEditing(true);
+    if (deviceOptions === null) {
+      void m2Api.listEquipment()
+        .then((list) => setDeviceOptions([...list, ...(card.extraEquipment ?? []).filter((device) => !list.some((item) => item.id === device.id))]))
+        .catch((loadError: unknown) => { setDeviceOptions([...(card.extraEquipment ?? [])]); toast.error(loadError instanceof Error ? loadError.message : "Не получилось загрузить приборы"); });
+    }
+  };
+
+  const saveDevices = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setBusy(true);
+    setFormError(null);
+    try {
+      await m2Api.updateTaskEquipment(task.id, editDeviceIds.filter((id) => id !== card.equipment?.id));
+      setDevicesEditing(false);
+      toast.success("Приборы задачи сохранены");
+      await onChanged();
+    } catch (saveError) {
+      const text = saveError instanceof Error ? saveError.message : "Не получилось сохранить приборы";
+      setFormError(text);
+      toast.error(text);
     } finally {
       setBusy(false);
     }
@@ -1541,6 +1625,7 @@ export function TaskCard({ card, workTypes = [], onBack, onChanged, onOpenRelate
           </dl>
           <dl>
             <div><dt>Прибор</dt><dd>{card.equipment ? <><EntityLink target={{ kind: "equipment", id: card.equipment.id }}>{card.equipment.manufacturer} {card.equipment.model}</EntityLink><small>S/N {card.equipment.serialNumber}{card.equipment.statusName || card.equipment.status ? ` · ${card.equipment.statusName ?? card.equipment.status}` : ""}</small></> : <span className="is-empty">Не выбран</span>}</dd></div>
+            {card.extraEquipment?.length || (canManageTask && card.equipment) ? <div><dt>Ещё приборы</dt><dd>{card.extraEquipment?.length ? <ul className="task-extra-equipment">{card.extraEquipment.map((device) => <li key={device.id}><EntityLink target={{ kind: "equipment", id: device.id }}>{device.manufacturer} {device.model}</EntityLink><small>S/N {device.serialNumber}</small></li>)}</ul> : <span className="is-empty">Нет</span>}{canManageTask && card.equipment ? <button className="text-button" disabled={busy} onClick={openDevicesEditing} type="button">{card.extraEquipment?.length ? "Изменить" : "Добавить"}</button> : null}</dd></div> : null}
             <div><dt>Площадка</dt><dd>{task.customer?.siteName ? <EntityLink target={task.siteId ? { kind: "site", id: task.siteId } : undefined}>{task.customer.siteName}</EntityLink> : <span className="is-empty">Не указана</span>}{task.customer?.address ? <small>{task.customer.address}</small> : null}</dd></div>
             {task.customer?.contactFullName || contactDetails ? <div><dt>Контакт</dt><dd>{task.customer?.contactFullName ?? ""}{contactDetails ? <small className="task-contact-links">{task.customer?.contactPhone ? <a href={`tel:${task.customer.contactPhone.replace(/[^\d+]/gu, "")}`}>{task.customer.contactPhone}</a> : null}{task.customer?.contactEmail ? <a href={`mailto:${task.customer.contactEmail}`}>{task.customer.contactEmail}</a> : null}</small> : null}</dd></div> : null}
             {task.initiator?.fullName || task.initiatorName ? <div><dt>Обратился</dt><dd>{task.initiator?.fullName ?? task.initiatorName}</dd></div> : null}
@@ -1583,7 +1668,7 @@ export function TaskCard({ card, workTypes = [], onBack, onChanged, onOpenRelate
         <label>Окончание работ<input autoComplete="off" defaultValue={closureDraftValue(closureDraft, "workFinishTime", companyTime(task.workFinishedAt))} inputMode="decimal" name="workFinishTime" placeholder="чч:мм, например 13:15" /></label>
       </div>
       {/* Нижнюю границу браузеру не отдаём: он напишет отказ на своём языке, а наш — по-русски. */}
-      {task.equipmentId ? <label>Показание счётчика<input defaultValue={closureDraftValue(closureDraft, "meterReading", task.meterReading === undefined || task.meterReading === null ? "" : String(task.meterReading))} inputMode="decimal" min="0" name="meterReading" placeholder={card.equipment?.lastMeterReading === undefined ? "Если есть на приборе" : `Не меньше ${formatMeterReading(card.equipment.lastMeterReading)}`} step="any" title={card.equipment?.lastMeterReading === undefined ? undefined : `Последнее показание прибора ${formatMeterReading(card.equipment.lastMeterReading)}: счётчик только растёт`} type="number" /></label> : null}
+      {task.equipmentId ? <label>{card.extraEquipment?.length ? "Показание счётчика основного прибора" : "Показание счётчика"}<input defaultValue={closureDraftValue(closureDraft, "meterReading", task.meterReading === undefined || task.meterReading === null ? "" : String(task.meterReading))} inputMode="decimal" min="0" name="meterReading" placeholder={card.equipment?.lastMeterReading === undefined ? "Если есть на приборе" : `Не меньше ${formatMeterReading(card.equipment.lastMeterReading)}`} step="any" title={card.equipment?.lastMeterReading === undefined ? undefined : `Последнее показание прибора ${formatMeterReading(card.equipment.lastMeterReading)}: счётчик только растёт`} type="number" /></label> : null}
       {hoursRequired ? <label>Часы работы<input defaultValue={closureDraftValue(closureDraft, "hours", task.hours === undefined || task.hours === null ? "" : String(task.hours))} inputMode="decimal" min="0.25" name="hours" required step="0.25" type="number" /></label> : null}
       <ResultReservationChecks hasEquipment={Boolean(task.equipmentId)} reservations={reservations} />
       <fieldset className="field-wide result-checks"><legend>Отметки акта</legend>
@@ -1597,6 +1682,10 @@ export function TaskCard({ card, workTypes = [], onBack, onChanged, onOpenRelate
     </DialogForm>
     {partsEditing ? <Dialog footer={<><Button disabled={busy} onClick={() => setPartsEditing(false)} variant="secondary">Отмена</Button><Button busy={busy} form="task-parts-editor-form" type="submit">Сохранить позиции</Button></>} onOpenChange={setPartsEditing} open={partsEditing} size="lg" title="Использованные запчасти"><form className="task-parts-editor" id="task-parts-editor-form" onSubmit={(event) => void saveParts(event)}><div className="task-parts-editor__head"><span>Артикул</span><span>Наименование</span><span>Количество</span><span>Г/Н/Б</span><span /></div>{partDrafts.map((part, index) => <div className="task-parts-editor__row" key={part.key}><input aria-label={`Артикул позиции ${index + 1}`} onChange={(event) => updatePartDraft(index, { articleNumber: event.target.value })} required value={part.articleNumber} /><input aria-label={`Наименование позиции ${index + 1}`} onChange={(event) => updatePartDraft(index, { name: event.target.value })} required value={part.name} /><input aria-label={`Количество позиции ${index + 1}`} inputMode="decimal" min="0.001" onChange={(event) => updatePartDraft(index, { quantity: event.target.value })} required step="0.001" type="number" value={part.quantity} /><Select aria-label={`Состояние позиции ${index + 1}`} onChange={(event) => updatePartDraft(index, { condition: event.target.value as TaskPartPosition["condition"] })} value={part.condition}><option value="G">Г · гарантийная</option><option value="N">Н · новая</option><option value="B">Б · б/у</option></Select><button aria-label={`Удалить позицию ${index + 1}`} className="task-parts-editor__remove" onClick={() => setPartDrafts((current) => current.filter((_, partIndex) => partIndex !== index))} type="button">×</button></div>)}{partDrafts.length === 0 ? <p className="muted">Добавьте хотя бы одну позицию или сохраните пустой список.</p> : null}<button className="task-parts-add" onClick={addPartDraft} type="button">+ Добавить позицию</button></form></Dialog> : null}
     <DialogForm busy={busy} description="Изменятся название, вид работ, гарантия, срочность и даты заявки." error={formError} key={`overview-edit-${task.id}-${overviewEditing ? "open" : "closed"}`} onOpenChange={setOverviewEditing} onSubmit={saveOverview} open={overviewEditing} size="lg" submitLabel="Сохранить изменения" title="Основные параметры задачи"><label className="field-wide">Название<input defaultValue={task.title} maxLength={200} name="title" required /></label><WorkTypesPicker onChange={setEditWorkTypes} options={workTypes.filter((item) => item.isActive).map((item) => ({ value: item.code ?? item.id, label: item.name }))} value={editWorkTypes} /><label>Гарантия<Select defaultValue={task.workModifier ?? ""} name="workModifier"><option value="">Не гарантия</option><option value="G">Гарантийный случай</option><option value="N">Вина клиента (неправильная эксплуатация)</option></Select></label><label className="task-priority-check"><input defaultChecked={task.priority === "urgent"} name="urgent" type="checkbox" value="on" /><span className="task-priority-check__text"><strong>Срочная</strong><small>Реакция до 24 ч · иначе плановая</small></span></label><div className="dialog-form-row-3"><label>Дата вызова<DatePicker defaultValue={task.callDate?.slice(0, 10)} max={companyToday()} maxMessage="Заявка не могла поступить позже сегодняшнего дня" name="callDate" required /></label><label>Период с<DatePicker defaultValue={task.periodFrom?.slice(0, 10)} name="periodFrom" required /></label><label>Период по<DatePicker defaultValue={task.periodTo?.slice(0, 10)} name="periodTo" required /></label></div><label>Дата выезда<DatePicker defaultValue={task.visitDate?.slice(0, 10)} name="visitDate" /></label></DialogForm>
+    <DialogForm busy={busy} description="Основной прибор задаёт площадку, плательщика, счётчик и план ТО. Здесь — остальные приборы этого обращения." error={formError} key={`devices-edit-${task.id}-${devicesEditing ? "open" : "closed"}`} onOpenChange={(open) => { setDevicesEditing(open); if (!open) setAddingDevice(false); }} onSubmit={saveDevices} open={devicesEditing} size="lg" submitLabel="Сохранить приборы" title="Приборы задачи">
+      {card.equipment ? <div className="equipment-picker field-wide"><span className="equipment-picker__label">Основной прибор</span><p className="equipment-picker__result"><strong>{card.equipment.manufacturer} {card.equipment.model}</strong><span>S/N {card.equipment.serialNumber} · {card.equipment.site ?? "площадка не указана"}</span></p></div> : null}
+      {deviceOptions === null ? <p className="muted field-wide">Загружаем приборы…</p> : <ExtraEquipmentPicker adding={addingDevice} equipment={deviceOptions} mainId={card.equipment?.id ?? ""} onAdding={setAddingDevice} onChange={setEditDeviceIds} selectedIds={editDeviceIds} />}
+    </DialogForm>
     <DialogForm busy={busy} danger={actionDialog === "cancel"} description={actionDialog === "cancel" ? "Задача будет отменена. Укажите причину — она попадёт в журнал." : "Заявка вернётся инженеру. Напишите, что нужно доработать."} onOpenChange={(open) => { if (!open) setActionDialog(null); }} onSubmit={async (event) => { event.preventDefault(); const comment = String(new FormData(event.currentTarget).get("comment") ?? ""); if (actionDialog && await perform(actionDialog, comment)) setActionDialog(null); }} open={actionDialog !== null} submitLabel={actionDialog === "cancel" ? "Отменить задачу" : "Вернуть инженеру"} title={actionDialog === "cancel" ? "Отмена задачи" : "Возврат на доработку"}><label className="field-wide">{actionDialog === "cancel" ? "Причина отмены" : "Что нужно доработать"}<AutoTextarea autoFocus maxLength={1000} name="comment" required rows={4} /></label></DialogForm>
     <Dialog
       busy={busy}

@@ -2700,6 +2700,29 @@ td .resource-state {
   flex: 0 0 auto;
 }
 
+/* Ещё приборы задачи (0077): под основным прибором в форме и списком в свойствах */
+.equipment-picker--extra {
+  background: var(--color-surface, #fff);
+}
+
+.task-extra-equipment {
+  display: grid;
+  gap: 4px;
+  margin: 0 0 4px;
+  padding: 0;
+  list-style: none;
+}
+
+.task-extra-equipment li {
+  display: grid;
+  gap: 1px;
+}
+
+.task-extra-equipment-count {
+  color: var(--color-muted);
+  white-space: nowrap;
+}
+
 .parts-multi-picker {
   position: relative;
   display: grid;

@@ -152,6 +152,8 @@ export interface TaskApiRecord {
   readonly equipmentId?: string;
   /** Краткое описание прибора, приходит вместе с задачей (для доски и списка). */
   readonly equipmentLabel?: { readonly serialNumber: string; readonly model?: string; readonly manufacturer?: string };
+  /** Дополнительные приборы задачи (0077), кроме основного equipmentId; порядок — как выбирали. */
+  readonly extraEquipmentIds?: readonly string[];
   readonly engineerId?: string;
   /** Имя инженера, приходит вместе с задачей. */
   readonly engineerName?: string;
@@ -207,6 +209,8 @@ export interface TaskApiRecord {
 export interface TaskCardResponse {
   readonly task: TaskApiRecord;
   readonly equipment?: EquipmentApiRecord;
+  /** Дополнительные приборы задачи (0077) в порядке списка; невидимые пользователю пропускаются. */
+  readonly extraEquipment?: readonly EquipmentApiRecord[];
   readonly engineer?: { readonly id: string; readonly fullName: string };
   readonly workType?: { readonly code: string; readonly name: string };
   readonly reason?: { readonly code: string; readonly name: string };
@@ -1352,7 +1356,7 @@ const EQUIPMENT_SELECT = `
 const TASK_SELECT = `
   id, number, title, status_code, work_type_code, extra_work_type_codes, work_modifier, hours, priority,
   is_maintenance_plan, maintenance_plan_id, site_id, site_contact_id, initiator_contact_id,
-  initiator_name, payer_id, equipment_id,
+  initiator_name, payer_id, equipment_id, extra_equipment_ids,
   engineer_id, initiator_id, deadline_from, deadline_to, call_date, visit_date, completed_at,
   work_started_at, work_finished_at, contract_id, primary_task_id, reason_code,
   call_reason, work_description, recommendations, user_remarks, meter_reading,
@@ -1371,7 +1375,7 @@ const TASK_SELECT = `
 
 const TASK_SELECT_WITHOUT_INITIATOR_CONTACT = `
   id, number, title, status_code, work_type_code, extra_work_type_codes, work_modifier, hours, priority,
-  is_maintenance_plan, maintenance_plan_id, site_id, site_contact_id, payer_id, equipment_id,
+  is_maintenance_plan, maintenance_plan_id, site_id, site_contact_id, payer_id, equipment_id, extra_equipment_ids,
   engineer_id, initiator_id, deadline_from, deadline_to, call_date, visit_date, completed_at,
   work_started_at, work_finished_at, contract_id, primary_task_id, reason_code,
   call_reason, work_description, recommendations, user_remarks, meter_reading,
@@ -1604,6 +1608,9 @@ export function mapTask(row: Row): TaskApiRecord {
     ...(initiatorName ? { initiatorName } : {}),
     payerId: optionalText(row, "payer_id"),
     equipmentId: optionalText(row, "equipment_id"),
+    ...(Array.isArray(row.extra_equipment_ids) && row.extra_equipment_ids.length
+      ? { extraEquipmentIds: row.extra_equipment_ids.filter((id): id is string => typeof id === "string") }
+      : {}),
     ...(deviceSerial ? { equipmentLabel: {
       serialNumber: deviceSerial,
       ...(optionalText(related(device, "model"), "name") ? { model: optionalText(related(device, "model"), "name") } : {}),
@@ -3289,7 +3296,8 @@ export class M2ApiClient {
       else if (engineerIds.includes("none")) next = next.is("engineer_id", null);
       else if (namedEngineers.length === 1) next = next.eq("engineer_id", namedEngineers[0]!);
       else if (namedEngineers.length) next = next.in("engineer_id", namedEngineers);
-      if (query.equipmentId) next = next.eq("equipment_id", query.equipmentId);
+      // Задачи прибора: и где он основной, и где он среди дополнительных (0077).
+      if (query.equipmentId) next = next.or(`equipment_id.eq.${query.equipmentId},extra_equipment_ids.cs.{${query.equipmentId}}`);
       if (query.openOnly) next = next.not("status_code", "in", "(closed,cancelled)");
       const siteIds = filterValues(query.siteId);
       if (siteIds.length === 1) next = next.eq("site_id", siteIds[0]!);
@@ -3580,6 +3588,9 @@ export class M2ApiClient {
       is_maintenance_plan: input.isMaintenancePlan === true,
       maintenance_plan_id: input.maintenancePlanId ?? null,
       equipment_id: input.equipmentId,
+      ...(Array.isArray(input.extraEquipmentIds) && input.extraEquipmentIds.length
+        ? { extra_equipment_ids: input.extraEquipmentIds }
+        : {}),
       site_id: siteId,
       site_contact_id: input.siteContactId ?? null,
       initiator_contact_id: input.initiatorContactId ?? null,
@@ -3642,6 +3653,13 @@ export class M2ApiClient {
       ...(input.workFinishedAt ? { work_finished_at: input.workFinishedAt } : {})
     }).eq("id", id);
     throwIfError(error);
+    return this.loadTask(id);
+  }
+
+  /** Дополнительные приборы задачи (0077): пустой список — только основной. Меняет координатор. */
+  public async updateTaskEquipment(id: string, extraEquipmentIds: readonly string[]): Promise<TaskApiRecord> {
+    const { error } = await this.db().from("tasks").update({ extra_equipment_ids: extraEquipmentIds }).eq("id", id);
+    throwIfError(error, "Не получилось сохранить приборы задачи");
     return this.loadTask(id);
   }
 
@@ -4095,6 +4113,14 @@ export class M2ApiClient {
       statusRow = statusResult;
       equipment = equipmentResult;
     }
+    // Дополнительные приборы (0077) одним запросом, в порядке списка задачи.
+    let extraEquipment: EquipmentApiRecord[] = [];
+    if (task.extraEquipmentIds?.length) {
+      const extraResult = await this.db().from("equipment").select(EQUIPMENT_SELECT).in("id", [...task.extraEquipmentIds]);
+      throwIfError(extraResult.error);
+      const byId = new Map((extraResult.data ?? []).map((item) => { const device = mapEquipment(asRow(item)); return [device.id, device] as const; }));
+      extraEquipment = task.extraEquipmentIds.map((deviceId) => byId.get(deviceId)).filter((device): device is EquipmentApiRecord => Boolean(device));
+    }
     // Имена, которые не пришли вместе с данными (запасной путь), одним запросом.
     if (missingActors.length && (!cardRow || journalWithNames.error || closureWithName.error)) {
       const people = await this.db().from("users").select("id, full_name").in("id", missingActors);
@@ -4108,6 +4134,7 @@ export class M2ApiClient {
     return {
       task,
       equipment,
+      ...(extraEquipment.length ? { extraEquipment } : {}),
       engineer: engineer.data ? { id: text(asRow(engineer.data), "id"), fullName: text(asRow(engineer.data), "full_name") } : undefined,
       workType: workType.data ? { code: text(asRow(workType.data), "code"), name: text(asRow(workType.data), "name") } : undefined,
       reason: reason.data ? { code: text(asRow(reason.data), "code"), name: text(asRow(reason.data), "name") } : undefined,

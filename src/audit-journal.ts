@@ -116,6 +116,7 @@ const FIELD_LABELS: Readonly<Record<string, string>> = {
   site_id: "Площадка",
   payer_id: "Плательщик",
   equipment_id: "Прибор",
+  extra_equipment_ids: "Ещё приборы",
   task_id: "Задача",
   organization_id: "Организация",
   contact_id: "Контакт",
