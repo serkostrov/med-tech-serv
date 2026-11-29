@@ -15,10 +15,13 @@ const EMPTY_REFERENCES: EquipmentPassportReferences = {
 export function EquipmentFolderPicker({
   equipment,
   onSelect,
-  allowCreate = true
+  allowCreate = true,
+  exclude
 }: {
   readonly equipment: readonly EquipmentApiRecord[];
   readonly onSelect: (device: EquipmentApiRecord) => void;
+  /** Приборы, которых не должно быть в списке: уже выбранные в задаче (0077). */
+  readonly exclude?: readonly string[];
   /** Кнопка «Новый» с созданием прибора; в плане ТО прибор только выбирают из уже заведённых. */
   readonly allowCreate?: boolean;
 }) {
@@ -89,7 +92,10 @@ export function EquipmentFolderPicker({
   );
 
   // Сразу список приборов, без папок: площадка, модель, заводской номер. Ввод сужает список.
-  const options = useMemo(() => filterEquipmentOptions(liveEquipment, query), [liveEquipment, query]);
+  const options = useMemo(
+    () => filterEquipmentOptions(exclude?.length ? liveEquipment.filter((item) => !exclude.includes(item.id)) : liveEquipment, query),
+    [liveEquipment, query, exclude]
+  );
   // Список мог сократиться (догрузка, поиск): выделение всегда внутри него.
   const lastIndex = options.items.length - 1;
   const activeIndex = lastIndex < 0 ? -1 : Math.min(highlightIndex, lastIndex);
