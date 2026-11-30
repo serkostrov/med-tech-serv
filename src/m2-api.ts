@@ -69,25 +69,15 @@ export interface ApiSessionUser {
 export interface AccessUserRecord extends ApiSessionUser {
   readonly email: string;
   readonly isActive: boolean;
-  readonly telegramChatId?: string;
+  readonly maxUserId?: string;
 }
 
-/** Номер чата Telegram: цифры, у групп со знаком минус. Пусто = не получать в Telegram. */
-export function normalizeTelegramChatId(value: unknown): string | null {
-  const normalized = String(value ?? "").trim();
+/** Номер сотрудника в MAX (0082): только цифры. Номер копируют из ответа бота, пробелы не мешают. Пусто — в MAX не пишем. */
+export function normalizeMaxUserId(value: unknown): string | null {
+  const normalized = String(value ?? "").replace(/\s+/gu, "");
   if (!normalized) return null;
-  if (!/^-?\d{1,20}$/u.test(normalized)) throw new M2ApiError(400, "Номер чата Telegram должен состоять из цифр");
+  if (!/^\d{1,19}$/u.test(normalized)) throw new M2ApiError(400, "Номер MAX состоит только из цифр: скопируйте его из ответа бота");
   return normalized;
-}
-
-/** Свой номер чата из «Моего профиля»: пробелы убираем, принимаем только номер личного чата (без минуса). */
-export function ownTelegramChatId(value: unknown): string | null {
-  // Номер копируют из ответа бота: пробелы внутри и по краям не мешают.
-  const chat = normalizeTelegramChatId(String(value ?? "").replace(/\s+/gu, ""));
-  if (chat?.startsWith("-")) {
-    throw new M2ApiError(400, "Впишите номер личного чата с ботом: он без минуса. Номер группы вписывает администратор");
-  }
-  return chat;
 }
 
 export interface EquipmentApiRecord {
@@ -1900,16 +1890,16 @@ export class M2ApiClient {
   /** Справочники меняются редко: держим 5 минут, сбрасываем при правке справочника, входе и выходе. */
   private readonly catalogCache = new Map<string, { readonly at: number; readonly value: Promise<readonly ReferenceCatalogValue[]> }>();
 
-  /** Мой профиль: почта и номер чата Telegram вошедшего сотрудника. */
-  public async myProfile(): Promise<{ readonly email?: string; readonly telegramChatId?: string; readonly role?: string }> {
+  /** Мой профиль: почта и номер MAX вошедшего сотрудника. */
+  public async myProfile(): Promise<{ readonly email?: string; readonly maxUserId?: string; readonly role?: string }> {
     const session = await this.cachedSession();
-    const { data, error } = await this.db().from("users").select("email, telegram_chat_id, role").eq("id", session.id).maybeSingle();
+    const { data, error } = await this.db().from("users").select("email, max_user_id, role").eq("id", session.id).maybeSingle();
     throwIfError(error, "Не получилось загрузить профиль");
     const row = asRow(data);
     const email = optionalText(row, "email");
-    const telegramChatId = optionalText(row, "telegram_chat_id");
+    const maxUserId = optionalText(row, "max_user_id");
     const role = optionalText(row, "role");
-    return { ...(email ? { email } : {}), ...(telegramChatId ? { telegramChatId } : {}), ...(role ? { role } : {}) };
+    return { ...(email ? { email } : {}), ...(maxUserId ? { maxUserId } : {}), ...(role ? { role } : {}) };
   }
 
   /**
@@ -1924,7 +1914,7 @@ export class M2ApiClient {
       const row = asRow(item);
       const eventCode = optionalText(row, "event_code");
       const channel = optionalText(row, "channel");
-      return eventCode && (channel === "email" || channel === "telegram") ? [{ eventCode, channel, isEnabled: row.is_enabled !== false }] : [];
+      return eventCode && (channel === "email" || channel === "max") ? [{ eventCode, channel, isEnabled: row.is_enabled !== false }] : [];
     });
   }
 
@@ -1939,16 +1929,15 @@ export class M2ApiClient {
   }
 
   /**
-   * Свой номер чата Telegram сотрудник вписывает сам (миграция 0021): бот отвечает номером на /start.
-   * Пусто убирает Telegram. Менять так можно только свой номер, чужие меняет администратор.
+   * Свой номер MAX сотрудник вписывает сам (миграция 0082): бот присылает его после «Начать».
+   * Пусто отключает MAX. Менять так можно только свой номер, чужие меняет администратор.
    */
-  public async setMyTelegramChatId(value: string): Promise<string | undefined> {
-    const chat = ownTelegramChatId(value);
-    const { data, error } = await this.db().rpc("set_my_telegram_chat_id", { p_chat_id: chat ?? "" });
+  public async setMyMaxUserId(value: string): Promise<string | undefined> {
+    const { data, error } = await this.db().rpc("set_my_max_user_id", { p_user_id: normalizeMaxUserId(value) ?? "" });
     if (error && (error as { readonly code?: string }).code === "PGRST202") {
       throw new M2ApiError(501, "Сохранение номера заработает после обновления базы. Пока номер вписывает администратор в разделе «Сотрудники»");
     }
-    throwIfError(error, "Не получилось сохранить номер чата");
+    throwIfError(error, "Не получилось сохранить номер MAX");
     return typeof data === "string" && data ? data : undefined;
   }
 
@@ -2142,7 +2131,7 @@ export class M2ApiClient {
   }
 
   public async accessUsers(): Promise<readonly AccessUserRecord[]> {
-    const { data, error } = await this.db().from("users").select("id, full_name, role, email, is_active, access_role_key, telegram_chat_id").order("full_name");
+    const { data, error } = await this.db().from("users").select("id, full_name, role, email, is_active, access_role_key, max_user_id").order("full_name");
     throwIfError(error);
     return (data ?? []).map((item) => {
       const row = asRow(item);
@@ -2153,7 +2142,7 @@ export class M2ApiClient {
         email: text(row, "email"),
         isActive: row.is_active !== false,
         accessRoleKey: optionalText(row, "access_role_key"),
-        ...(optionalText(row, "telegram_chat_id") ? { telegramChatId: optionalText(row, "telegram_chat_id") } : {})
+        ...(optionalText(row, "max_user_id") ? { maxUserId: optionalText(row, "max_user_id") } : {})
       };
     });
   }
@@ -2166,7 +2155,7 @@ export class M2ApiClient {
     const organizationIds = Array.isArray(input.organizationIds)
       ? input.organizationIds.map((value) => String(value).trim()).filter(Boolean)
       : [];
-    const telegramChatId = normalizeTelegramChatId(input.telegramChatId);
+    const maxUserId = normalizeMaxUserId(input.maxUserId);
     const { data, error } = await this.db().rpc("create_access_user", {
       p_email: email,
       p_password: password,
@@ -2178,9 +2167,9 @@ export class M2ApiClient {
     const row = asRow(data);
     const userId = text(row, "id");
     if (!userId) throw new M2ApiError(400, "Supabase не вернул идентификатор пользователя");
-    if (telegramChatId) {
-      const { error: telegramError } = await this.db().from("users").update({ telegram_chat_id: telegramChatId }).eq("id", userId);
-      throwIfError(telegramError, "Сотрудник создан, но номер чата Telegram не сохранён");
+    if (maxUserId) {
+      const { error: maxError } = await this.db().from("users").update({ max_user_id: maxUserId }).eq("id", userId);
+      throwIfError(maxError, "Сотрудник создан, но номер MAX не сохранён");
     }
     return {
       id: userId,
@@ -2189,7 +2178,7 @@ export class M2ApiClient {
       email: text(row, "email") || email,
       isActive: row.is_active !== false,
       accessRoleKey: optionalText(row, "access_role_key") ?? accessRoleKey,
-      ...(telegramChatId ? { telegramChatId } : {})
+      ...(maxUserId ? { maxUserId } : {})
     };
   }
 
@@ -2215,8 +2204,8 @@ export class M2ApiClient {
       delete patch.access_role_key;
       delete patch.role;
     }
-    if (input.telegramChatId !== undefined) patch.telegram_chat_id = normalizeTelegramChatId(input.telegramChatId);
-    const { data, error } = await this.db().from("users").update(patch).eq("id", id).select("id, full_name, role, email, is_active, access_role_key, telegram_chat_id").single();
+    if (input.maxUserId !== undefined) patch.max_user_id = normalizeMaxUserId(input.maxUserId);
+    const { data, error } = await this.db().from("users").update(patch).eq("id", id).select("id, full_name, role, email, is_active, access_role_key, max_user_id").single();
     throwIfError(error);
     const row = asRow(data);
     return {
@@ -2226,7 +2215,7 @@ export class M2ApiClient {
       email: text(row, "email"),
       isActive: row.is_active !== false,
       accessRoleKey: optionalText(row, "access_role_key"),
-      ...(optionalText(row, "telegram_chat_id") ? { telegramChatId: optionalText(row, "telegram_chat_id") } : {})
+      ...(optionalText(row, "max_user_id") ? { maxUserId: optionalText(row, "max_user_id") } : {})
     };
   }
 

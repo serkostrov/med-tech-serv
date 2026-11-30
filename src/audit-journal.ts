@@ -162,6 +162,7 @@ const FIELD_LABELS: Readonly<Record<string, string>> = {
   correction_reason: "Причина корректировки",
   comment: "Комментарий",
   telegram_chat_id: "Номер чата Telegram",
+  max_user_id: "Номер MAX",
   updated_by: "Кто изменил",
   created_by: "Кто создал",
   // Деньги в журнале есть только у счетов (0019) и только с правом на финансы.
@@ -318,7 +319,7 @@ const VALUE_LABELS: Readonly<Record<string, Readonly<Record<string, string>>>> =
   condition: { G: "Г · гарантийная", N: "Н · новая", B: "Б · б/у" },
   work_modifier: { G: "Гарантийный случай", N: "Вина клиента" },
   modifier: { G: "Гарантийный случай", N: "Вина клиента" },
-  channel: { email: "Почта", telegram: "Telegram" },
+  channel: { email: "Почта", max: "MAX", telegram: "Telegram" },
   // Журнал доступа (0076): права и роли словами, как на странице роли.
   permission_code: PERMISSION_LABELS,
   role_key: BUILTIN_ROLE_LABELS,

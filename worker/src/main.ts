@@ -19,6 +19,7 @@ import {
   PostgresTelegramTaskCardSource,
   telegramConfiguration
 } from "./telegram.js";
+import { MaxClient, maxConfiguration, MaxDeliveryChannel, MaxUserIdResponder, PostgresMaxEventDeliveryPlanner } from "./max.js";
 
 function flag(name: string, fallback: boolean): boolean {
   const raw = process.env[name]?.trim().toLowerCase();
@@ -73,6 +74,7 @@ const database: OutboxSqlExecutor = { executeSql: (text, values) => pool.query(t
 const planners: EventDeliveryPlanner[] = [];
 const adapters: DeliveryChannel[] = [];
 let telegramResponder: TelegramChatIdResponder | undefined;
+let maxResponder: MaxUserIdResponder | undefined;
 
 if (enabled.email) {
   planners.push(new PostgresEmailEventDeliveryPlanner(database, publicAppUrl));
@@ -108,6 +110,16 @@ if (enabled.telegram) {
       widgets: process.env.TELEGRAM_WIDGETS === "on"
     }));
     if (flag("TELEGRAM_CHAT_ID_REPLIES", true)) telegramResponder = new TelegramChatIdResponder(client);
+  }
+}
+if (enabled.max) {
+  planners.push(new PostgresMaxEventDeliveryPlanner(database, publicAppUrl));
+  if (dryRun) {
+    adapters.push(new DryRunDeliveryChannel("max"));
+  } else {
+    const client = new MaxClient(maxConfiguration(process.env));
+    adapters.push(new MaxDeliveryChannel(client, { publicAppUrl }));
+    if (flag("MAX_USER_ID_REPLIES", true)) maxResponder = new MaxUserIdResponder(client);
   }
 }
 const channels = configuredDeliveryChannels({ enabled }, adapters);
@@ -193,6 +205,7 @@ async function poll(): Promise<void> {
       console.log(`События: ${dispatch.claimedEvents}, доставлено: ${dispatch.deliveredMessages}, ошибок: ${dispatch.failedMessages}, повтор: ${dispatch.retryEvents}, просрочек: ${result.overdueEvents}, ТО запущено: ${result.activatedMaintenanceTasks}, напоминаний о ТО: ${result.maintenanceReminders}`);
     }
     if (telegramResponder) await telegramResponder.poll().catch((error: unknown) => console.error(`Ответ бота на /start не отправлен: ${errorCode(error)}`));
+    if (maxResponder) await maxResponder.poll().catch((error: unknown) => console.error(`Ответ бота MAX с номером не отправлен: ${errorCode(error)}`));
     await writeFile(healthFile, "ready\n", "utf8");
   } catch (error) {
     // Текст ошибки может содержать адрес базы или параметры, поэтому печатаем только код.

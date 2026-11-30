@@ -36,6 +36,11 @@ Telegram получают только сотрудники с номером ч
 | `TELEGRAM_BOT_TOKEN` | токен бота от @BotFather |
 | `TELEGRAM_CHAT_ID_REPLIES` | бот отвечает номером чата на `/start`, по умолчанию `true` |
 | `TELEGRAM_API_BASE_URL` | обходной адрес Telegram API (https), если сервер не достаёт до `api.telegram.org`, например Cloudflare Worker, который пересылает запросы бота в Telegram. Пусто — `https://api.telegram.org` |
+| `MAX_NOTIFICATIONS_ENABLED` | уведомления в MAX, по умолчанию `false` |
+| `MAX_BOT_TOKEN` | токен бота компании из кабинета «MAX для бизнеса» |
+| `MAX_CA_CERT_BASE64` | корневой сертификат Минцифры «Russian Trusted Root CA» (PEM в base64). Им подписан адрес API MAX, без него служба к MAX не подключится. Доверие действует только для запросов к MAX |
+| `MAX_USER_ID_REPLIES` | бот отвечает сотруднику его номером после «Начать» или `/start`, по умолчанию `true`. Номера забираются через `GET /updates`: MAX советует этот способ для проверки, а для работы — Webhook. На отправку уведомлений это не влияет |
+| `MAX_API_BASE_URL`, `MAX_TIMEOUT_MS` | адрес API (по умолчанию `https://platform-api2.max.ru`) и таймаут запроса (по умолчанию 15000 мс) |
 | `OUTBOX_POLL_INTERVAL_MS` | частота прохода, по умолчанию 5000 |
 | `MAINTENANCE_ACTIVATION_RULE`, `MAINTENANCE_ACTIVATION_LEAD_DAYS`, `MAINTENANCE_ACTIVATION_TIME_ZONE` | когда запускать ТО: в день начала периода (по умолчанию) или за N дней, по московскому времени |
 | `MAINTENANCE_REMINDER_DAYS` | за сколько дней до начала планового ТО напомнить координаторам, от 1 до 60, по умолчанию 14; 0 — не напоминать. На задачу и дату начала приходит одно напоминание |

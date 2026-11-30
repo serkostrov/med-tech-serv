@@ -26,7 +26,7 @@ export function AppShell({
   readonly userName: string;
   readonly userMeta: string;
   readonly onLogout: () => void;
-  /** «Мой профиль»: номер чата Telegram сотрудник вписывает сам. */
+  /** «Мой профиль»: номер MAX сотрудник вписывает сам. */
   readonly onOpenProfile?: () => void;
   readonly children: ReactNode;
 }) {
@@ -84,7 +84,7 @@ export function AppShell({
           aria-label={`Мой профиль: ${userName}`}
           className="sidebar-user__identity sidebar-user__profile"
           onClick={() => { mobileCloseTarget.current = "dialog"; setMobileOpen(false); onOpenProfile(); }}
-          title="Мой профиль: номер чата Telegram"
+          title="Мой профиль: номер MAX"
           type="button"
         >
           <span className="avatar">{initials}</span>

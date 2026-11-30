@@ -3,7 +3,7 @@ import {
 } from "./notification-channels.js";
 
 /**
- * Таблица «событие × канал» с галочками: какие уведомления сотрудник получает на почту, какие в Telegram.
+ * Таблица «событие × канал» с галочками: какие уведомления сотрудник получает на почту, какие в MAX.
  * Показывает только события, которые приходят его роли. Сохраняет родитель вместе с остальной формой.
  */
 export function NotificationChannelsField({
@@ -11,13 +11,13 @@ export function NotificationChannelsField({
   matrix,
   onChange,
   role,
-  telegramLinked
+  maxLinked
 }: {
   readonly disabled?: boolean;
   readonly matrix: NotificationPreferenceMatrix;
   readonly onChange: (next: NotificationPreferenceMatrix) => void;
   readonly role: string | undefined;
-  readonly telegramLinked: boolean;
+  readonly maxLinked: boolean;
 }) {
   const events = notificationEventsForRole(role);
   return (
@@ -50,7 +50,7 @@ export function NotificationChannelsField({
           </tbody>
         </table>
       </div>
-      {telegramLinked ? null : <p className="profile-hint">Telegram не подключён: галочки в столбце Telegram начнут действовать, когда появится номер чата.</p>}
+      {maxLinked ? null : <p className="profile-hint">MAX не подключён: галочки в столбце MAX начнут действовать, когда появится номер.</p>}
     </fieldset>
   );
 }

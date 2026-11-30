@@ -3442,8 +3442,17 @@ const NOTIFICATION_ERROR_TEXT: Readonly<Record<string, string>> = {
   telegram_temporary_failure: "временный сбой Telegram",
   telegram_delivery_outcome_unknown: "связь оборвалась после передачи, неизвестно, дошло ли сообщение; повторно не отправляем",
   telegram_channel_mismatch: "сообщение попало не в тот канал",
+  max_user_rejected: "MAX не принял сообщение: сотрудник не запускал бота, остановил его или номер неверный",
+  max_invalid_user_id: "неверный номер MAX",
+  max_bot_token_rejected: "MAX не принял ключ бота",
+  max_certificate_untrusted: "в службе нет сертификата Минцифры, без него MAX недоступен",
+  max_connection_failed: "MAX недоступен",
+  max_temporary_failure: "временный сбой MAX",
+  max_delivery_outcome_unknown: "связь оборвалась после передачи, неизвестно, дошло ли сообщение; повторно не отправляем",
+  max_channel_mismatch: "сообщение попало не в тот канал",
   // Название канала после «channel_not_registered:».
   email: "e-mail",
+  max: "MAX",
   telegram: "Telegram"
 };
 
@@ -3462,7 +3471,7 @@ function NotificationsPage() {
   const [items, setItems] = useState<readonly NotificationJournalRecord[]>([]);
   const [total, setTotal] = useState(0);
   const [pageIndex, setPageIndex] = useState(0);
-  // По умолчанию все каналы: раньше был выбран только e-mail, и сообщения Telegram были не видны.
+  // По умолчанию все каналы: раньше был выбран только e-mail, и сообщения мессенджера были не видны.
   const [filters, setFilters] = useState({ channel: "", status: "", eventCode: "", recipient: "" });
   const [openId, setOpenId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -3508,7 +3517,7 @@ function NotificationsPage() {
   const filtered = Boolean(filters.status || filters.eventCode || filters.recipient || filters.channel);
   return <><PageIntro title="Уведомления" />
     <FilterBar loading={loading} onReset={() => { const reset = { channel: "", status: "", eventCode: "", recipient: "" }; setFilters(reset); setPageIndex(0); void reload(reset, 0); }} onSubmit={() => { setPageIndex(0); return reload(filters, 0); }}>
-      <MultiSelect emptyLabel="Все каналы" label="Канал" onChange={(next) => changeFilter("channel", joinFilterValues(next))} options={[{ value: "email", label: "E-mail" }, { value: "telegram", label: "Telegram" }]} value={filterValues(filters.channel)} />
+      <MultiSelect emptyLabel="Все каналы" label="Канал" onChange={(next) => changeFilter("channel", joinFilterValues(next))} options={[{ value: "email", label: "E-mail" }, { value: "max", label: "MAX" }, { value: "telegram", label: "Telegram" }]} value={filterValues(filters.channel)} />
       <MultiSelect emptyLabel="Все события" label="Событие" onChange={(next) => changeFilter("eventCode", joinFilterValues(next))} options={Object.entries(eventLabel).map(([value, label]) => ({ value, label }))} value={filterValues(filters.eventCode)} />
       <MultiSelect emptyLabel="Все статусы" label="Статус" onChange={(next) => changeFilter("status", joinFilterValues(next))} options={Object.entries(statusLabel).map(([value, label]) => ({ value, label }))} value={filterValues(filters.status)} />
       <label className="filter-field--search">Адресат<input onChange={(event) => changeFilter("recipient", event.target.value)} placeholder="E-mail или номер чата" type="search" value={filters.recipient} /></label>
