@@ -145,6 +145,10 @@ BEGIN
     ('t_free', t_free);
 END $$;
 
+-- Задачи теста стоят на неделе 16–22.11.2026. После неё они просрочены, а просроченные
+-- занимают инженера до сегодняшнего дня (0064). Поэтому «сегодня» здесь всегда 16.11.2026.
+CREATE OR REPLACE FUNCTION public.company_today() RETURNS date LANGUAGE sql STABLE AS $today$ SELECT date '2026-11-16' $today$;
+
 -- ----------------------------------------------------------------- Координатор
 SELECT pg_temp.act_as((SELECT id FROM ids WHERE k = 'coordinator'));
 
