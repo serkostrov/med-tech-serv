@@ -91,6 +91,33 @@ export function maintenanceActivationConfig(environment: Environment): Maintenan
   };
 }
 
+export const DEFAULT_MAINTENANCE_REMINDER_DAYS = 14;
+
+/** За сколько дней напомнить координаторам о плановом ТО (0081); 0 — не напоминать. */
+export function maintenanceReminderDays(environment: Environment): number {
+  const raw = environment.MAINTENANCE_REMINDER_DAYS?.trim();
+  if (!raw) return DEFAULT_MAINTENANCE_REMINDER_DAYS;
+  const days = Number(raw);
+  if (!Number.isInteger(days) || days < 0 || days > 60) {
+    throw new Error("MAINTENANCE_REMINDER_DAYS must be an integer from 0 to 60");
+  }
+  return days;
+}
+
+/** Ставит события «Скоро плановое ТО»; одно на задачу и дату начала, повтор безопасен. */
+export async function enqueueMaintenanceSoonEvents(
+  database: MaintenanceActivationSqlExecutor,
+  now: Date,
+  days: number
+): Promise<number> {
+  if (days === 0) return 0;
+  const result = await database.executeSql(
+    "SELECT public.enqueue_maintenance_soon_events($1::timestamptz, $2::integer) AS inserted_count",
+    [now.toISOString(), days]
+  );
+  return Number(result.rows[0]?.inserted_count ?? 0);
+}
+
 function calendarDateAt(instant: Date, timeZone: string): string {
   if (Number.isNaN(instant.getTime())) {
     throw new Error("Maintenance activation instant must be a valid date");

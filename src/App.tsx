@@ -3500,7 +3500,7 @@ function NotificationsPage() {
   const eventLabel: Readonly<Record<string, string>> = {
     task_application_accepted: "Заявка принята", task_engineer_assigned: "Инженер назначен",
     task_engineer_accepted: "Инженер принял", task_work_completed: "Работы завершены",
-    task_rework_requested: "Возврат на доработку", task_overdue: "Просрочка",
+    task_rework_requested: "Возврат на доработку", task_overdue: "Просрочка", task_maintenance_soon: "Скоро плановое ТО",
     stock_reservation_created: "Новый резерв запчастей", stock_reservation_ready: "Запчасти можно забрать"
   };
   const tone = (status: string): StatusTone => status === "failed" ? "danger" : status === "delivered" || status === "sent" ? "success" : "warning";

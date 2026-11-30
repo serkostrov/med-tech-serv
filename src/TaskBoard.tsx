@@ -53,7 +53,10 @@ function shortName(name: string): string {
 
 function shortDate(value: string): string {
   const date = new Date(value.length === 10 ? `${value}T00:00:00` : value);
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString("ru-RU", { day: "numeric", month: "short" }).replace(".", "");
+  if (Number.isNaN(date.getTime())) return value;
+  const short = date.toLocaleDateString("ru-RU", { day: "numeric", month: "short" }).replace(".", "");
+  // Плановые ТО бывают на следующий год: без года «до 24 нояб» читается как этот.
+  return date.getFullYear() === new Date().getFullYear() ? short : `${short} ${date.getFullYear()}`;
 }
 
 export type BoardDropDecision =

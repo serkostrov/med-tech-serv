@@ -2,7 +2,7 @@ import { rm, writeFile } from "node:fs/promises";
 import pg from "pg";
 import { configuredDeliveryChannels, notificationChannelConfiguration } from "./channel-config.js";
 import { PostgresEmailEventDeliveryPlanner } from "./email-planner.js";
-import { maintenanceActivationConfig } from "./maintenance-activation.js";
+import { maintenanceActivationConfig, maintenanceReminderDays } from "./maintenance-activation.js";
 import { PostgresEventOutboxRepository, type DeliveryChannel, type EventDeliveryPlanner, type OutboxSqlExecutor } from "./outbox.js";
 import { CompositeEventDeliveryPlanner, DryRunDeliveryChannel, runPollCycle } from "./runtime.js";
 import { NodeSmtpTransport, PostgresEmailActSource, PostgresEmailTaskCardSource, SmtpDeliveryChannel, smtpConfiguration } from "./smtp.js";
@@ -53,6 +53,7 @@ const pollIntervalMs = interval("OUTBOX_POLL_INTERVAL_MS", 5_000);
 const maintenanceIntervalMs = interval("MAINTENANCE_CHECK_INTERVAL_MS", 10 * 60_000);
 const healthFile = process.env.WORKER_HEALTH_FILE?.trim() || "/tmp/medtech-worker-ready";
 const maintenance = maintenanceActivationConfig(process.env);
+const reminderDays = maintenanceReminderDays(process.env);
 const enabled = notificationChannelConfiguration(process.env).enabled;
 
 /** Код ошибки без текста: текст может содержать адрес базы или параметры. */
@@ -184,12 +185,12 @@ async function poll(): Promise<void> {
     const clock = await pool.query<{ now: Date }>("SELECT now() AS now");
     const now = clock.rows[0]?.now instanceof Date ? clock.rows[0].now : new Date();
     const runMaintenance = now.getTime() - lastMaintenanceAt >= maintenanceIntervalMs;
-    const result = await runPollCycle({ database, repository, planner, channels, maintenance, now, runMaintenance, shouldStop: () => stopping });
+    const result = await runPollCycle({ database, repository, planner, channels, maintenance, maintenanceReminderDays: reminderDays, now, runMaintenance, shouldStop: () => stopping });
     if (runMaintenance) lastMaintenanceAt = now.getTime();
     else if (now.getTime() < lastMaintenanceAt) lastMaintenanceAt = now.getTime();
     const { dispatch } = result;
-    if (dispatch.claimedEvents || result.overdueEvents || result.activatedMaintenanceTasks) {
-      console.log(`События: ${dispatch.claimedEvents}, доставлено: ${dispatch.deliveredMessages}, ошибок: ${dispatch.failedMessages}, повтор: ${dispatch.retryEvents}, просрочек: ${result.overdueEvents}, ТО запущено: ${result.activatedMaintenanceTasks}`);
+    if (dispatch.claimedEvents || result.overdueEvents || result.activatedMaintenanceTasks || result.maintenanceReminders) {
+      console.log(`События: ${dispatch.claimedEvents}, доставлено: ${dispatch.deliveredMessages}, ошибок: ${dispatch.failedMessages}, повтор: ${dispatch.retryEvents}, просрочек: ${result.overdueEvents}, ТО запущено: ${result.activatedMaintenanceTasks}, напоминаний о ТО: ${result.maintenanceReminders}`);
     }
     if (telegramResponder) await telegramResponder.poll().catch((error: unknown) => console.error(`Ответ бота на /start не отправлен: ${errorCode(error)}`));
     await writeFile(healthFile, "ready\n", "utf8");

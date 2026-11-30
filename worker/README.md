@@ -38,6 +38,7 @@ Telegram получают только сотрудники с номером ч
 | `TELEGRAM_API_BASE_URL` | обходной адрес Telegram API (https), если сервер не достаёт до `api.telegram.org`, например Cloudflare Worker, который пересылает запросы бота в Telegram. Пусто — `https://api.telegram.org` |
 | `OUTBOX_POLL_INTERVAL_MS` | частота прохода, по умолчанию 5000 |
 | `MAINTENANCE_ACTIVATION_RULE`, `MAINTENANCE_ACTIVATION_LEAD_DAYS`, `MAINTENANCE_ACTIVATION_TIME_ZONE` | когда запускать ТО: в день начала периода (по умолчанию) или за N дней, по московскому времени |
+| `MAINTENANCE_REMINDER_DAYS` | за сколько дней до начала планового ТО напомнить координаторам, от 1 до 60, по умолчанию 14; 0 — не напоминать. На задачу и дату начала приходит одно напоминание |
 
 ### Telegram через пересылку
 

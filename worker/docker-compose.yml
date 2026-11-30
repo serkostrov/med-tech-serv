@@ -33,6 +33,11 @@ services:
       # Обходной адрес Telegram API (например, Cloudflare Worker), если сервер не достаёт до api.telegram.org.
       TELEGRAM_API_BASE_URL: ${TELEGRAM_API_BASE_URL:-}
       OUTBOX_POLL_INTERVAL_MS: ${OUTBOX_POLL_INTERVAL_MS:-5000}
+      # Плановые ТО: когда задача сама становится «Новой» и за сколько дней напомнить координаторам.
+      MAINTENANCE_ACTIVATION_RULE: ${MAINTENANCE_ACTIVATION_RULE:-period_start}
+      MAINTENANCE_ACTIVATION_LEAD_DAYS: ${MAINTENANCE_ACTIVATION_LEAD_DAYS:-0}
+      MAINTENANCE_ACTIVATION_TIME_ZONE: ${MAINTENANCE_ACTIVATION_TIME_ZONE:-Europe/Moscow}
+      MAINTENANCE_REMINDER_DAYS: ${MAINTENANCE_REMINDER_DAYS:-14}
       MAIL_INTAKE_ENABLED: ${MAIL_INTAKE_ENABLED:-false}
       IMAP_HOST: ${IMAP_HOST:-}
       IMAP_PORT: ${IMAP_PORT:-}

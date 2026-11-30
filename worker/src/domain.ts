@@ -35,6 +35,7 @@ export const BUSINESS_EVENT_CATALOG = {
   task_work_completed: { name: "Работы завершены", aggregateType: "task", version: 1 },
   task_rework_requested: { name: "Задача возвращена на доработку", aggregateType: "task", version: 1 },
   task_overdue: { name: "Задача просрочена", aggregateType: "task", version: 1 },
+  task_maintenance_soon: { name: "Скоро плановое ТО", aggregateType: "task", version: 1 },
   stock_reservation_created: { name: "Создан резерв запчастей", aggregateType: "stock_reservation", version: 1 },
   stock_reservation_ready: { name: "Запчасти можно забрать", aggregateType: "stock_reservation", version: 1 }
 } as const;

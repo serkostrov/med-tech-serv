@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { activateDueMaintenanceTasks, PostgresMaintenanceActivationRepository, type MaintenanceActivationConfig } from "./maintenance-activation.js";
+import { activateDueMaintenanceTasks, enqueueMaintenanceSoonEvents, PostgresMaintenanceActivationRepository, type MaintenanceActivationConfig } from "./maintenance-activation.js";
 import { enqueueOverdueTaskEvents } from "./email-planner.js";
 import {
   dispatchOutboxBatch,
@@ -55,6 +55,8 @@ export interface PollCycleOptions {
   readonly planner: EventDeliveryPlanner;
   readonly channels: readonly DeliveryChannel[];
   readonly maintenance: MaintenanceActivationConfig;
+  /** За сколько дней напомнить о плановом ТО; 0 — не напоминать. */
+  readonly maintenanceReminderDays: number;
   readonly now: Date;
   readonly runMaintenance: boolean;
   readonly shouldStop?: () => boolean;
@@ -63,6 +65,7 @@ export interface PollCycleOptions {
 export interface PollCycleResult {
   readonly overdueEvents: number;
   readonly activatedMaintenanceTasks: number;
+  readonly maintenanceReminders: number;
   readonly dispatch: DispatchOutboxResult;
 }
 
@@ -72,6 +75,7 @@ export interface PollCycleResult {
  */
 export async function runPollCycle(options: PollCycleOptions): Promise<PollCycleResult> {
   let activatedMaintenanceTasks = 0;
+  let maintenanceReminders = 0;
   if (options.runMaintenance) {
     try {
       const result = await activateDueMaintenanceTasks(
@@ -83,9 +87,15 @@ export async function runPollCycle(options: PollCycleOptions): Promise<PollCycle
     } catch {
       console.error("Активация задач ТО не выполнена");
     }
+    // После активации: задача, которая сегодня стала «Новой», в напоминания уже не попадёт.
+    try {
+      maintenanceReminders = await enqueueMaintenanceSoonEvents(options.database, options.now, options.maintenanceReminderDays);
+    } catch {
+      console.error("Напоминания о плановых ТО не поставлены");
+    }
   }
   const overdueEvents = await enqueueOverdueTaskEvents(options.database, options.now);
   const dispatch = await dispatchOutboxBatch(options.repository, options.planner, options.channels, options.now,
     options.shouldStop ? { shouldStop: options.shouldStop } : {});
-  return { overdueEvents, activatedMaintenanceTasks, dispatch };
+  return { overdueEvents, activatedMaintenanceTasks, maintenanceReminders, dispatch };
 }

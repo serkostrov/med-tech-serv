@@ -26,6 +26,7 @@ export const NOTIFICATION_EVENT_OPTIONS: readonly NotificationEventOption[] = [
   { code: "task_work_completed", label: "Работы завершены", when: "инициатору, когда координатор принял акт" },
   { code: "task_rework_requested", label: "Возврат на доработку", when: "инженеру, с комментарием координатора" },
   { code: "task_overdue", label: "Задача просрочена", when: "руководителям" },
+  { code: "task_maintenance_soon", label: "Скоро плановое ТО", when: "координаторам, за две недели до начала" },
   { code: "stock_reservation_created", label: "Новый резерв запчастей", when: "кладовщикам" },
   { code: "stock_reservation_ready", label: "Запчасти можно забрать", when: "инженеру задачи" }
 ];
@@ -40,7 +41,7 @@ const INITIATOR_EVENTS = ["task_application_accepted", "task_engineer_assigned",
 const EVENTS_BY_ROLE: Readonly<Record<string, readonly string[]>> = {
   engineer: ["task_engineer_assigned", "task_rework_requested", "stock_reservation_ready"],
   warehouse: ["stock_reservation_created"],
-  coordinator: INITIATOR_EVENTS,
+  coordinator: [...INITIATOR_EVENTS, "task_maintenance_soon"],
   initiator: INITIATOR_EVENTS,
   manager: INITIATOR_EVENTS,
   supervisor: [...INITIATOR_EVENTS, "task_overdue"]

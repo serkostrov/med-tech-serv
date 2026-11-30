@@ -10,6 +10,8 @@ describe("каналы уведомлений по сотруднику", () => 
     assert.deepEqual(notificationEventsForRole("warehouse").map((item) => item.code), ["stock_reservation_created"]);
     assert.ok(notificationEventsForRole("supervisor").some((item) => item.code === "task_overdue"));
     assert.ok(!notificationEventsForRole("coordinator").some((item) => item.code === "task_overdue"));
+    assert.ok(notificationEventsForRole("coordinator").some((item) => item.code === "task_maintenance_soon"));
+    assert.ok(!notificationEventsForRole("engineer").some((item) => item.code === "task_maintenance_soon"));
     assert.equal(notificationEventsForRole("sysadmin").length, NOTIFICATION_EVENT_OPTIONS.length);
     assert.equal(notificationEventsForRole(undefined).length, NOTIFICATION_EVENT_OPTIONS.length);
   });
@@ -34,7 +36,7 @@ describe("каналы уведомлений по сотруднику", () => 
   it("коды событий совпадают с каталогом событий базы", () => {
     assert.deepEqual(NOTIFICATION_EVENT_OPTIONS.map((item) => item.code).sort(), [
       "stock_reservation_created", "stock_reservation_ready", "task_application_accepted", "task_engineer_accepted",
-      "task_engineer_assigned", "task_overdue", "task_rework_requested", "task_work_completed"
+      "task_engineer_assigned", "task_maintenance_soon", "task_overdue", "task_rework_requested", "task_work_completed"
     ]);
   });
 });

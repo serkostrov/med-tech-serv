@@ -43,6 +43,7 @@ const EVENT_LOOK: Readonly<Record<string, TaskStageLook>> = {
   task_work_completed: { label: "На проверке", event: "Работы завершены", light: "#1c66b8", dark: "#5ea9f2" },
   task_rework_requested: { label: "На доработке", event: "Возвращена на доработку", light: "#b9570c", dark: "#f59d4f" },
   task_overdue: { label: "Просрочена", event: "Задача просрочена", light: "#bf3434", dark: "#f27373" },
+  task_maintenance_soon: { label: "Запланирована", event: "Скоро плановое ТО", light: "#52627a", dark: "#a3b1c6" },
   // Резерв запчасти: цвета статусов резерва в CRM — «ждёт сборки» жёлтый, «собрана» синий.
   stock_reservation_created: { label: "Ждёт сборки", event: "Новый резерв запчастей", light: "#946300", dark: "#f2b630" },
   stock_reservation_ready: { label: "Собрана", event: "Запчасти можно забрать", light: "#1c66b8", dark: "#5ea9f2" }
