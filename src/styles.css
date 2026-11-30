@@ -8076,6 +8076,14 @@ td .resource-state {
 .client-devices { display: grid; gap: 8px; }
 .client-devices__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 
+/* Плановые ТО после инсталляции: прибор, период и сроки */
+.installation-maintenance { display: grid; gap: 12px; }
+.installation-maintenance__device { display: grid; grid-template-columns: minmax(0, 1fr) 180px; gap: 8px 16px; align-items: end; padding: 12px; border: 1px solid var(--color-border); border-radius: var(--radius-md); }
+.installation-maintenance__device > span { display: grid; gap: 2px; align-self: center; font-size: 13px; }
+.installation-maintenance__device small { color: var(--color-muted); font-size: 12px; }
+.installation-maintenance__device .form-hint { grid-column: 1 / -1; }
+@media (max-width: 600px) { .installation-maintenance__device { grid-template-columns: minmax(0, 1fr); } }
+
 /* Отметка «Прибор переехал»: пояснение под подписью, а не в одну строку с ней */
 .dialog-form .task-device-moved { align-self: start; align-items: flex-start; min-height: 0; }
 .task-device-moved input { flex: none; margin-top: 2px; }

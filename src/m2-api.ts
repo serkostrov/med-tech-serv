@@ -923,6 +923,9 @@ export function publicApiErrorMessage(message: string | undefined, fallback = "�
   if (/tasks_core_relations_required/iu.test(text)) {
     return "У прибора должны быть указаны площадка и плательщик.";
   }
+  if (/equipment_models_maintenance_months_valid/iu.test(text)) {
+    return "Период ТО — целое число месяцев от 1 до 60.";
+  }
   if (/tasks_execution_period_required/iu.test(text)) {
     return "Укажите период выполнения: даты «с» и «по».";
   }
@@ -1662,7 +1665,7 @@ export function mapTask(row: Row): TaskApiRecord {
 const CATALOGS: readonly ReferenceCatalogDescriptor[] = [
   { key: "work-types", label: "Виды работ", description: "Виды сервисных работ и требование учёта часов", codeRequired: true, fields: [{ key: "requiresHours", label: "Требуются часы", type: "boolean", readOnly: true }, { key: "sortOrder", label: "Порядок", type: "integer" }] },
   { key: "manufacturers", label: "Производители", description: "Производители медицинского оборудования", codeRequired: false, fields: [{ key: "sortOrder", label: "Порядок", type: "integer" }] },
-  { key: "equipment-models", label: "Модели приборов", description: "Модели с обязательной привязкой к производителю", codeRequired: false, fields: [{ key: "manufacturerId", label: "Производитель", type: "reference", required: true, referenceCatalog: "manufacturers" }, { key: "category", label: "Категория", type: "text" }, { key: "sortOrder", label: "Порядок", type: "integer" }] },
+  { key: "equipment-models", label: "Модели приборов", description: "Модели с обязательной привязкой к производителю", codeRequired: false, fields: [{ key: "manufacturerId", label: "Производитель", type: "reference", required: true, referenceCatalog: "manufacturers" }, { key: "category", label: "Категория", type: "text" }, { key: "maintenanceMonths", label: "Период ТО, месяцев", type: "integer" }, { key: "sortOrder", label: "Порядок", type: "integer" }] },
   { key: "guarantee-categories", label: "Категории гарантии", description: "Условия и покрытие гарантии поставщика", codeRequired: true, fields: [{ key: "supplierWarrantyMonths", label: "Срок, месяцев", type: "integer" }, { key: "supplierCoveragePercent", label: "Покрытие, %", type: "number" }, { key: "sortOrder", label: "Порядок", type: "integer" }] },
   { key: "equipment-statuses", label: "Статусы приборов", description: "Какие состояния бывают у приборов", codeRequired: true, fields: [{ key: "sortOrder", label: "Порядок", type: "integer" }] },
   { key: "task-statuses", label: "Статусы задач", description: "Этапы заявки и их порядок", codeRequired: true, fields: [{ key: "sortOrder", label: "Порядок", type: "integer" }, { key: "isTerminal", label: "Последний этап", type: "boolean" }] },
@@ -1673,6 +1676,7 @@ function applyCatalogAttributes(patch: Row, attributes: Row): void {
   if (attributes.sortOrder !== undefined) patch.sort_order = attributes.sortOrder;
   if (attributes.manufacturerId !== undefined) patch.manufacturer_id = attributes.manufacturerId;
   if (attributes.category !== undefined) patch.category = attributes.category;
+  if (attributes.maintenanceMonths !== undefined) patch.maintenance_months = attributes.maintenanceMonths;
   if (attributes.isTerminal !== undefined) patch.is_terminal = attributes.isTerminal;
   if (attributes.supplierWarrantyMonths !== undefined) patch.supplier_warranty_months = attributes.supplierWarrantyMonths;
   if (attributes.supplierCoveragePercent !== undefined) patch.supplier_coverage_percent = attributes.supplierCoveragePercent;
@@ -6053,6 +6057,7 @@ export class M2ApiClient {
           ...(row.is_terminal !== undefined ? { isTerminal: row.is_terminal === true } : {}),
           ...(row.manufacturer_id !== undefined ? { manufacturerId: optionalText(row, "manufacturer_id") ?? null } : {}),
           ...(row.category !== undefined ? { category: optionalText(row, "category") ?? null } : {}),
+          ...(row.maintenance_months !== undefined ? { maintenanceMonths: numberValue(row.maintenance_months) ?? null } : {}),
           ...(row.supplier_warranty_months !== undefined ? { supplierWarrantyMonths: numberValue(row.supplier_warranty_months) ?? null } : {}),
           ...(row.supplier_coverage_percent !== undefined ? { supplierCoveragePercent: numberValue(row.supplier_coverage_percent) ?? null } : {})
         }
