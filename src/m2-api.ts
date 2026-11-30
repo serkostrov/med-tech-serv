@@ -3250,8 +3250,6 @@ export class M2ApiClient {
     readonly overdue?: boolean;
     /** Из плана ТО (true) или разовая заявка (false): переход из разреза отчёта «Откуда задача». */
     readonly maintenancePlan?: boolean;
-    /** Только задачи, поданные менеджерами-инициаторами (initiator_id задан, встреча 19.11). */
-    readonly fromInitiator?: boolean;
     readonly sort?: "deadline_asc" | "deadline_desc" | "updated_asc" | "updated_desc";
     /** Колонка доски: сначала карточки, расставленные вручную, затем остальные по сортировке. */
     readonly boardOrder?: boolean;
@@ -3307,7 +3305,6 @@ export class M2ApiClient {
       if (workTypeCodes.length) next = next.or(`work_type_code.in.(${workTypeCodes.join(",")}),extra_work_type_codes.ov.{${workTypeCodes.join(",")}}`);
       if (query.priority) next = next.eq("priority", query.priority);
       if (query.maintenancePlan !== undefined) next = next.eq("is_maintenance_plan", query.maintenancePlan ? "true" : "false");
-      if (query.fromInitiator) next = next.not("initiator_id", "is", "null");
       if (query.guarantee === "none") next = next.is("work_modifier", null);
       else if (query.guarantee) next = next.eq("work_modifier", query.guarantee);
       if (query.reasonCode === "none") next = next.is("reason_code", null);

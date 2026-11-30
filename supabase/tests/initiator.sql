@@ -5,6 +5,9 @@
 
 BEGIN;
 
+-- (0079) Роль «Инициатор» отключена. Здесь проверяются её права на случай, если её включат снова.
+UPDATE access_roles SET is_active = true WHERE key = 'initiator';
+
 CREATE FUNCTION pg_temp.act_as(p_user uuid) RETURNS void LANGUAGE plpgsql AS $$
 BEGIN
   PERFORM set_config('request.jwt.claims', json_build_object('sub', p_user, 'role', 'authenticated')::text, true);

@@ -9,6 +9,7 @@ import { changedPreferences, preferenceMatrix, type NotificationPreferenceMatrix
 import { toTechnicalCode } from "./slug.js";
 import { AutoTextarea, Button, ConfirmationDialog, DialogForm, EntityDetailToolbar, IconButton, PageIntro, PageTabs, ResourceState, StatusBadge, Select, toast } from "./ui.js";
 
+/** Тип «Инициатор» новым ролям не предлагаем: роль отключена (0079, созвон 28.11). */
 const baseRoleLabels: Readonly<Record<WorkingRole, string>> = {
   admin: "Администратор", coordinator: "Координатор", engineer: "Инженер", warehouse: "Кладовщик",
   initiator: "Инициатор", customer: "Заказчик", supervisor: "Руководитель"
@@ -191,7 +192,7 @@ export function AccessAdminPage() {
     <header className="task-head"><h1>{editedRole ? editedRole.name : "Новая роль"}</h1></header>
     {formError ? <div className="form-error" role="alert">{formError}</div> : null}
     <section className="card role-page__card">
-      <div className="dialog-form role-page__fields"><label>Название<input defaultValue={editedRole?.name} name="name" required /></label><label>Тип роли<Select disabled={editedRole?.builtIn} name="baseRole" onChange={(event) => { const next = event.target.value; setRoleBase(next); if (!editedRole) setRolePermissions(permissionsForBaseRole(roles, next)); }} value={roleBase}>{Object.entries(baseRoleLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</Select>{!editedRole ? <small>Права подставятся как у роли «{baseRoleLabels[roleBase as WorkingRole] ?? roleBase}»</small> : null}</label></div>
+      <div className="dialog-form role-page__fields"><label>Название<input defaultValue={editedRole?.name} name="name" required /></label><label>Тип роли<Select disabled={editedRole?.builtIn} name="baseRole" onChange={(event) => { const next = event.target.value; setRoleBase(next); if (!editedRole) setRolePermissions(permissionsForBaseRole(roles, next)); }} value={roleBase}>{Object.entries(baseRoleLabels).filter(([key]) => key !== "initiator" || roleBase === key).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</Select>{!editedRole ? <small>Права подставятся как у роли «{baseRoleLabels[roleBase as WorkingRole] ?? roleBase}»</small> : null}</label></div>
       {editedRole && !editedRole.builtIn && canChangeRolePermissions(editedRole.key, viewerRoleKey) ? <div className="role-page__reset"><Button onClick={() => setRolePermissions(permissionsForBaseRole(roles, roleBase))} variant="ghost">Вернуть права типа роли</Button></div> : null}
     </section>
     <section className="card role-page__card">

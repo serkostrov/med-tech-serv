@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { describe, it } from "node:test";
 import { activeAdminCount, canChangeEmployeeRole, canChangeRolePermissions, employeeDisableBlock, initialEmployeeRoleKey, permissionsForBaseRole, permissionSummary, roleDisableText } from "./access-admin.js";
 
@@ -109,5 +110,19 @@ describe("окно роли: права по типу и коротко", () => 
     assert.deepEqual(permissionSummary(["tasks.read", "tasks.assign"], groups, { tasks: "Задачи", finance: "Счета" }, labels), [
       { group: "Задачи", text: "Просмотр задач, назначение инженеров" }
     ]);
+  });
+});
+
+describe("роль «Инициатор» отключена (0079, созвон 28.11)", () => {
+  it("её тип не предлагается новым ролям, фильтра «От инициаторов» нет", async () => {
+    const page = await readFile(new URL("./AccessAdminPage.tsx", import.meta.url), "utf8");
+    assert.match(page, /filter\(\(\[key\]\) => key !== "initiator" \|\| roleBase === key\)/u);
+    const app = await readFile(new URL("./App.tsx", import.meta.url), "utf8");
+    assert.doesNotMatch(app, /От инициаторов/u);
+  });
+
+  it("сотруднику назначают только включённую роль", async () => {
+    const page = await readFile(new URL("./AccessAdminPage.tsx", import.meta.url), "utf8");
+    assert.match(page, /roles\.filter\(\(role\) => role\.isActive \|\| role\.key === userRoleKey\)/u);
   });
 });
