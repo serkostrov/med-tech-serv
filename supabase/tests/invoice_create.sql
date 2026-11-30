@@ -74,8 +74,8 @@ SELECT pg_temp.act_as((SELECT id FROM v WHERE k = 'coord'));
 
 SELECT pg_temp.check((SELECT public.create_invoice((SELECT id FROM v WHERE k = 'p1'), ARRAY[(SELECT id FROM v WHERE k = 't1')], NULL)) IS NOT NULL,
   'координатор создаёт счёт по закрытой задаче');
-SELECT pg_temp.check((SELECT count(*) FROM invoices i JOIN invoice_tasks it ON it.invoice_id = i.id WHERE it.task_id = (SELECT id FROM v WHERE k = 't1') AND i.payer_snapshot_source = 'equipment') = 1,
-  'счёт привязан к задаче, плательщик из прибора');
+SELECT pg_temp.check((SELECT count(*) FROM invoices i JOIN invoice_tasks it ON it.invoice_id = i.id WHERE it.task_id = (SELECT id FROM v WHERE k = 't1') AND i.payer_snapshot_source = 'task') = 1,
+  'счёт привязан к задаче, плательщик из задачи');
 INSERT INTO v SELECT 'inv1', invoice_id FROM invoice_tasks WHERE task_id = (SELECT id FROM v WHERE k = 't1');
 
 SELECT pg_temp.check((SELECT public.create_invoice((SELECT id FROM v WHERE k = 'p1'), ARRAY[(SELECT id FROM v WHERE k = 't5'), (SELECT id FROM v WHERE k = 't2')], NULL)) IS NOT NULL,

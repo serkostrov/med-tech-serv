@@ -8070,6 +8070,12 @@ td .resource-state {
   font-size: 12px;
 }
 
+/* Отметка «Прибор переехал»: пояснение под подписью, а не в одну строку с ней */
+.dialog-form .task-device-moved { align-self: start; align-items: flex-start; min-height: 0; }
+.task-device-moved input { flex: none; margin-top: 2px; }
+.task-device-moved span { display: grid; gap: 2px; }
+.task-device-moved small { color: var(--color-muted); font-size: 12px; font-weight: 400; line-height: 1.45; }
+
 .task-form-add {
   padding: 10px 12px;
   border: 1px dashed var(--color-border);

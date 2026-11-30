@@ -69,6 +69,7 @@ import { FileDropField } from "./FileDropField.js";
 import { FileGallery, fileSizeLabel } from "./FileGallery.js";
 import { MAX_TASK_MAIL_REPLY, taskMailAttachmentFile, taskMailAttachmentProblem, taskMailAuthor, taskMailReplyAddress, taskMailReplySubject, taskMailReplyTemplates, taskMailReplyLost, taskMailReplyRefusal, taskMailReplyStatus } from "./task-mail.js";
 import { tasksAvailableForInvoice } from "./invoice-tasks.js";
+import { taskClientPlan, taskPayerIds } from "./task-client.js";
 import { InvoiceCardPage } from "./InvoiceCardPage.js";
 import {
   EngineersPage as OperationsEngineersPage,
@@ -341,6 +342,10 @@ function TaskCreationForm({ open, equipment, sites, workTypes, engineers = [], c
   const [priority, setPriority] = useState<"planned" | "urgent">("planned");
   const [initiatorContactId, setInitiatorContactId] = useState("");
   const [siteContactId, setSiteContactId] = useState("");
+  // Клиент меняет только задачу; прибор переносится при создании и только с этой отметкой (созвон 28.11).
+  const [deviceMoved, setDeviceMoved] = useState(false);
+  // Плательщик, выбранный руками; пусто — подставленный по прибору или клиенту.
+  const [payerChoice, setPayerChoice] = useState("");
   // Сроки по умолчанию: вызов сегодня, срочная до завтра, плановая за неделю. Их можно поменять.
   const plusDays = (days: number) => { const date = new Date(); date.setDate(date.getDate() + days); return todayIsoDate(date); };
   const [callDate, setCallDate] = useState(() => todayIsoDate());
@@ -428,11 +433,15 @@ function TaskCreationForm({ open, equipment, sites, workTypes, engineers = [], c
     setAddingExtraEquipment(false);
     setInitiatorContactId("");
     setSiteContactId("");
+    setDeviceMoved(false);
+    setPayerChoice("");
     setPickingEquipment(true);
   }, [open]);
 
   const applyEquipment = (device: EquipmentApiRecord | undefined) => {
     setEquipmentId(device?.id ?? "");
+    setDeviceMoved(false);
+    setPayerChoice("");
     const primary = device?.siteId
       ? contactChoices.find((item) => item.siteId === device.siteId && item.isPrimary)
         ?? contactChoices.find((item) => item.siteId === device.siteId)
@@ -441,21 +450,18 @@ function TaskCreationForm({ open, equipment, sites, workTypes, engineers = [], c
     setSiteContactId(primary?.contactId ?? "");
   };
 
-  const rememberEquipment = (device: EquipmentApiRecord, contacts?: { readonly initiatorContactId?: string; readonly siteContactId?: string }) => {
+  const rememberEquipment = (device: EquipmentApiRecord) => {
     setCreatedEquipment(device);
     setEquipmentId(device.id);
     setPickingEquipment(false);
-    if (contacts) {
-      setInitiatorContactId(contacts.initiatorContactId ?? "");
-      setSiteContactId(contacts.siteContactId ?? "");
-    } else {
-      const primary = device.siteId
-        ? contactChoices.find((item) => item.siteId === device.siteId && item.isPrimary)
-          ?? contactChoices.find((item) => item.siteId === device.siteId)
-        : undefined;
-      setInitiatorContactId("");
-      setSiteContactId(primary?.contactId ?? "");
-    }
+    setDeviceMoved(false);
+    setPayerChoice("");
+    const primary = device.siteId
+      ? contactChoices.find((item) => item.siteId === device.siteId && item.isPrimary)
+        ?? contactChoices.find((item) => item.siteId === device.siteId)
+      : undefined;
+    setInitiatorContactId("");
+    setSiteContactId(primary?.contactId ?? "");
     onEquipmentAttached?.(device);
   };
 
@@ -468,88 +474,44 @@ function TaskCreationForm({ open, equipment, sites, workTypes, engineers = [], c
     setPickingEquipment(true);
   };
 
-  const resolvePayerId = (choice: (typeof contactChoices)[number]): string | undefined => {
-    if (choice.payerId) return choice.payerId;
-    return sites.find((item) => item.id === choice.siteId)?.payers.find((item) => item.isActive)?.id;
+  const contactById = (contactId: string) => contactChoices.find((item) => item.contactId === contactId);
+  const clientContact = contactById(siteContactId);
+  const clientPlan = taskClientPlan({
+    device: selectedEquipment ?? {},
+    ...(clientContact ? { client: {
+      siteId: clientContact.siteId,
+      siteName: clientContact.siteName,
+      payerId: clientContact.payerId ?? sites.find((item) => item.id === clientContact.siteId)?.payers.find((item) => item.isActive)?.id
+    } } : {}),
+    payerId: payerChoice,
+    deviceMoved
+  });
+  const payerOptions = useMemo(() => {
+    const names = new Map<string, string>();
+    for (const site of sites) for (const payer of site.payers) if (payer.isActive) names.set(payer.id, payer.name);
+    // Плательщик прибора виден всегда, даже если он не привязан ни к одной площадке.
+    if (selectedEquipment?.payerId && selectedEquipment.payer) names.set(selectedEquipment.payerId, selectedEquipment.payer);
+    return [...names].map(([id, name]) => ({ id, name })).sort((left, right) => left.name.localeCompare(right.name, "ru"));
+  }, [sites, selectedEquipment?.payerId, selectedEquipment?.payer]);
+
+  const selectClient = (contactId: string) => {
+    const choice = contactById(contactId);
+    setSiteContactId(choice?.contactId ?? "");
+    setDeviceMoved(false);
+    setPayerChoice("");
+    // «Кто обратился» — с той же площадки, что и клиент.
+    if (initiatorContactId && choice && contactById(initiatorContactId)?.siteId !== choice.siteId) setInitiatorContactId("");
   };
 
-  const ensureEquipmentForContact = async (choice: (typeof contactChoices)[number]): Promise<EquipmentApiRecord | null> => {
-    if (!selectedEquipment) return null;
-    const payerId = resolvePayerId(choice);
-    if (!payerId) {
-      toast.warning("У выбранного человека нет плательщика. Укажите его в справочнике «Клиенты».");
-      return null;
-    }
-    let device = selectedEquipment;
-    const happenedAt = localDateTimeToIso(localDateTimeInputValue());
-    if (device.siteId !== choice.siteId) {
-      device = await m2Api.changeEquipmentAssignment(device.id, "site_change", {
-        targetId: choice.siteId,
-        occurredAt: happenedAt,
-        comment: "Площадка по клиенту при создании задачи"
-      });
-    }
-    if (device.payerId !== payerId) {
-      device = await m2Api.changeEquipmentAssignment(device.id, "payer_change", {
-        targetId: payerId,
-        occurredAt: happenedAt,
-        comment: "Плательщик по клиенту при создании задачи"
-      });
-    }
-    return device;
-  };
-
-  const selectClient = async (contactId: string) => {
-    if (!contactId) {
-      setSiteContactId("");
+  const selectInitiator = (contactId: string) => {
+    const choice = contactById(contactId);
+    if (!choice) { setInitiatorContactId(""); return; }
+    if (clientContact && clientContact.siteId !== choice.siteId) {
+      toast.warning("Тот, кто обратился, должен быть с той же площадки, что и клиент");
       return;
     }
-    const choice = contactChoices.find((item) => item.contactId === contactId);
-    if (!choice || busy) return;
-    setBusy(true);
-    try {
-      const device = await ensureEquipmentForContact(choice);
-      if (!device) return;
-      const initiatorSameSite = !initiatorContactId
-        || contactChoices.find((item) => item.contactId === initiatorContactId)?.siteId === choice.siteId;
-      rememberEquipment(device, {
-        siteContactId: contactId,
-        ...(initiatorSameSite ? { initiatorContactId } : {})
-      });
-    } catch (assignError) {
-      toast.error(assignError instanceof Error ? assignError.message : "Не получилось сохранить клиента");
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const selectInitiator = async (contactId: string) => {
-    if (!contactId) {
-      setInitiatorContactId("");
-      return;
-    }
-    const choice = contactChoices.find((item) => item.contactId === contactId);
-    if (!choice || busy) return;
-    if (siteContactId) {
-      const client = contactChoices.find((item) => item.contactId === siteContactId);
-      if (client && client.siteId !== choice.siteId) {
-        toast.warning("Инициатор должен быть с той же площадки, что и клиент");
-        return;
-      }
-    }
-    setBusy(true);
-    try {
-      const device = await ensureEquipmentForContact(choice);
-      if (!device) return;
-      rememberEquipment(device, {
-        initiatorContactId: contactId,
-        siteContactId: siteContactId || choice.contactId
-      });
-    } catch (assignError) {
-      toast.error(assignError instanceof Error ? assignError.message : "Не получилось сохранить инициатора");
-    } finally {
-      setBusy(false);
-    }
+    if (!clientContact) selectClient(choice.contactId);
+    setInitiatorContactId(choice.contactId);
   };
 
   const fail = (message: string) => {
@@ -566,9 +528,10 @@ function TaskCreationForm({ open, equipment, sites, workTypes, engineers = [], c
       document.querySelector<HTMLInputElement>("input[aria-label=\"Поиск прибора\"]")?.focus();
       return fail("Выберите прибор: нажмите на поле «Прибор» и выберите его из списка");
     }
-    if (!selectedEquipment.siteId || !selectedEquipment.payerId) {
-      return fail("Выберите клиента или инициатора — так задаются площадка и плательщик прибора");
-    }
+    if (!clientPlan.siteId) return fail("Выберите клиента: у прибора не указана площадка");
+    if (!clientPlan.payerId) return fail("Выберите плательщика: у прибора и клиента он не указан");
+    const payerReason = clientPlan.autoReason ?? (clientPlan.needsReason ? String(data.get("payerOverrideReason") ?? "").trim() : "");
+    if (clientPlan.needsReason && !payerReason) return fail("Укажите, почему другой плательщик");
     const periodProblem = taskPeriodProblem({ periodFrom, periodTo, ...(callDate ? { callDate } : {}) });
     if (periodProblem) return fail(periodProblem);
     if (callDate && isFutureCompanyDate(callDate)) return fail("Дата вызова не может быть из будущего: заявка не могла поступить позже сегодняшнего дня");
@@ -577,6 +540,17 @@ function TaskCreationForm({ open, equipment, sites, workTypes, engineers = [], c
     const workModifier = String(data.get("workModifier") ?? "");
     setBusy(true);
     try {
+      // Прибор меняем только сейчас: с отметкой «Прибор переехал» или если у него ещё нет площадки либо плательщика.
+      // Изменённый прибор сразу запоминаем: если задача не создастся, повтор не перенесёт его второй раз.
+      const happenedAt = localDateTimeToIso(localDateTimeInputValue());
+      const changeDevice = async (kind: "site_change" | "payer_change", targetId: string | undefined, comment: string) => {
+        if (!targetId) return;
+        const changed = await m2Api.changeEquipmentAssignment(selectedEquipment.id, kind, { targetId, occurredAt: happenedAt, comment });
+        setCreatedEquipment(changed);
+        onEquipmentAttached?.(changed);
+      };
+      await changeDevice("site_change", clientPlan.deviceSiteId, clientPlan.otherSite ? "Прибор переехал: отмечено при создании задачи" : "Площадка указана при создании задачи");
+      await changeDevice("payer_change", clientPlan.devicePayerId, clientPlan.otherSite ? "Прибор переехал: отмечено при создании задачи" : "Плательщик указан при создании задачи");
       const task = await m2Api.createTask({
         title,
         workTypeCode,
@@ -589,8 +563,9 @@ function TaskCreationForm({ open, equipment, sites, workTypes, engineers = [], c
         ...(extraEquipment.some((device) => device.id !== selectedEquipment.id)
           ? { extraEquipmentIds: extraEquipment.filter((device) => device.id !== selectedEquipment.id).map((device) => device.id) }
           : {}),
-        siteId: selectedEquipment.siteId,
-        payerId: selectedEquipment.payerId,
+        siteId: clientPlan.siteId,
+        payerId: clientPlan.payerId,
+        ...(payerReason ? { payerOverrideReason: payerReason } : {}),
         ...(initiatorContactId ? { initiatorContactId } : {}),
         ...(siteContactId ? { siteContactId } : {}),
         periodFrom: taskCalendarDate(periodFrom),
@@ -627,11 +602,11 @@ function TaskCreationForm({ open, equipment, sites, workTypes, engineers = [], c
       ? "Нет людей в справочнике «Клиенты»"
       : "Не выбран";
 
-  // Сначала люди с площадки прибора. Выбор человека с другой площадки переносит прибор туда, это подписано.
+  // Сначала люди с площадки прибора. Человек с другой площадки меняет только задачу (созвон 28.11).
   const orderedContacts = [...contactChoices].sort((left, right) => Number(left.siteId !== selectedEquipment?.siteId) - Number(right.siteId !== selectedEquipment?.siteId));
   const contactLabel = (person: (typeof contactChoices)[number]) => {
     const base = showSiteInContactLabel ? `${person.fullName} · ${person.siteName}` : person.fullName;
-    return selectedEquipment?.siteId && person.siteId !== selectedEquipment.siteId ? `${base} (прибор переедет на эту площадку)` : base;
+    return selectedEquipment?.siteId && person.siteId !== selectedEquipment.siteId ? `${base} (другая площадка)` : base;
   };
 
   const changePriority = (urgent: boolean) => {
@@ -668,7 +643,7 @@ function TaskCreationForm({ open, equipment, sites, workTypes, engineers = [], c
       <label className="field-wide field-pair">Клиент (контакт на площадке)
         <Select
           disabled={!selectedEquipment || contactChoices.length === 0}
-          onChange={(event) => void selectClient(event.target.value)}
+          onChange={(event) => selectClient(event.target.value)}
           value={siteContactId}
         >
           <option value="">{contactPlaceholder}</option>
@@ -682,7 +657,7 @@ function TaskCreationForm({ open, equipment, sites, workTypes, engineers = [], c
       <label className="field-wide field-pair">Кто обратился
         <Select
           disabled={!selectedEquipment || contactChoices.length === 0}
-          onChange={(event) => void selectInitiator(event.target.value)}
+          onChange={(event) => selectInitiator(event.target.value)}
           value={initiatorContactId}
         >
           <option value="">{contactPlaceholder}</option>
@@ -693,6 +668,17 @@ function TaskCreationForm({ open, equipment, sites, workTypes, engineers = [], c
           ))}
         </Select>
       </label>
+      <label className="field-wide field-pair">Плательщик
+        <Select disabled={!selectedEquipment} onChange={(event) => setPayerChoice(event.target.value)} value={clientPlan.payerId ?? ""}>
+          <option disabled value="">{selectedEquipment ? "Не выбран" : "Сначала выберите прибор"}</option>
+          {payerOptions.map((payer) => <option key={payer.id} value={payer.id}>{payer.name}</option>)}
+        </Select>
+      </label>
+      {clientPlan.needsReason ? <label className="field-wide field-pair">Почему другой плательщик *<input maxLength={300} name="payerOverrideReason" required /></label> : null}
+      {clientPlan.otherSite ? <label className="field-check field-wide task-device-moved">
+        <input checked={deviceMoved} onChange={(event) => { setDeviceMoved(event.target.checked); setPayerChoice(""); }} type="checkbox" />
+        <span>Прибор переехал на эту площадку<small>{deviceMoved ? "При создании задачи прибор будет перенесён, это останется в его истории" : `Без отметки прибор останется на площадке «${selectedEquipment?.site ?? "—"}», другой будет только задача`}</small></span>
+      </label> : null}
       <h3 className="task-form-step field-wide"><span>3</span>Что сделать</h3>
       <label className="field-wide field-pair">Название задачи *<input defaultValue={initialTitle} maxLength={200} name="title" placeholder="Например, не включается анализатор" required /></label>
       <WorkTypesPicker onChange={changeWorkTypes} options={activeWorkTypes.map((item) => ({ value: item.code ?? item.id, label: item.name }))} value={selectedWorkTypes} />
@@ -3774,7 +3760,8 @@ function FinancePage() {
   // Задача входит только в один действующий счёт: уже выставленные не предлагаем (база тоже не пустит).
   const invoiceableTasks = tasksAvailableForInvoice(tasks, invoices);
   const selectedTasks = invoiceableTasks.filter((task) => selectedTaskIds.includes(task.id));
-  const inheritedPayerIds = [...new Set(selectedTasks.map((task) => equipment.find((item) => item.id === task.equipmentId)?.payerId).filter((value): value is string => Boolean(value)))];
+  // Плательщик — из задачи: прибор мог переехать уже после неё (0078, созвон 28.11).
+  const inheritedPayerIds = taskPayerIds(selectedTasks, equipment);
   const inheritedPayerId = inheritedPayerIds.length === 1 ? inheritedPayerIds[0] : "";
   const payerOverridden = Boolean(inheritedPayerId && payerId && payerId !== inheritedPayerId);
   const reload = async () => {
@@ -3815,7 +3802,7 @@ function FinancePage() {
   const toggleTask = (taskId: string) => {
     const next = selectedTaskIds.includes(taskId) ? selectedTaskIds.filter((id) => id !== taskId) : [...selectedTaskIds, taskId];
     const selected = invoiceableTasks.filter((task) => next.includes(task.id));
-    const nextPayers = [...new Set(selected.map((task) => equipment.find((item) => item.id === task.equipmentId)?.payerId).filter((value): value is string => Boolean(value)))];
+    const nextPayers = taskPayerIds(selected, equipment);
     setSelectedTaskIds(next);
     const onlyPayer = nextPayers.length === 1 ? nextPayers[0] : undefined;
     setPayerId(onlyPayer ?? "");
@@ -3856,8 +3843,8 @@ function FinancePage() {
   }
   const invoicePageShown = Math.min(invoicePageIndex, Math.max(0, Math.ceil(invoices.length / invoicePageSize) - 1));
   const invoicePage = invoices.slice(invoicePageShown * invoicePageSize, (invoicePageShown + 1) * invoicePageSize);
-  return <><PageIntro actions={<Button icon="plus" onClick={openForm}>Выставить счёт</Button>} description="Выберите закрытые задачи — плательщик подставится из прибора. Если нужен другой, укажите причину." title="Счета" titleAside={<ViewSwitch items={[{ value: "board", label: "Доска" }, { value: "list", label: "Список" }]} label="Как показать счета" onValueChange={setInvoiceView} value={invoiceView} />} />
-    <DialogForm busy={saving} description="Счёт создастся по выбранным закрытым задачам. Плательщик подставится из прибора." error={formError} onOpenChange={(open) => { if (open) openForm(); else closeForm(); }} onSubmit={submit} open={formOpen} submitDisabled={!canCreateInvoice} submitLabel="Создать счёт" title="Новый счёт">
+  return <><PageIntro actions={<Button icon="plus" onClick={openForm}>Выставить счёт</Button>} description="Выберите закрытые задачи — плательщик подставится из задачи. Если нужен другой, укажите причину." title="Счета" titleAside={<ViewSwitch items={[{ value: "board", label: "Доска" }, { value: "list", label: "Список" }]} label="Как показать счета" onValueChange={setInvoiceView} value={invoiceView} />} />
+    <DialogForm busy={saving} description="Счёт создастся по выбранным закрытым задачам. Плательщик подставится из задачи." error={formError} onOpenChange={(open) => { if (open) openForm(); else closeForm(); }} onSubmit={submit} open={formOpen} submitDisabled={!canCreateInvoice} submitLabel="Создать счёт" title="Новый счёт">
       <div className="invoice-form">
         <div className="invoice-form__section">
           <span className="invoice-form__label" id="invoice-tasks-label">Закрытые задачи{invoiceableTasks.length > 0 ? " *" : ""}</span>
@@ -3873,7 +3860,7 @@ function FinancePage() {
             <option value="">{selectedTaskIds.length === 0 ? "Сначала выберите задачу" : "Не выбран"}</option>
             {payers.map((payer) => <option key={payer.id} value={payer.id}>{payer.name}</option>)}
           </Select>
-          {selectedTaskIds.length === 0 ? <span className="form-hint">Подставится из прибора выбранной задачи.</span> : inheritedPayerIds.length > 1 ? <span className="form-hint">У выбранных задач разные плательщики — создайте отдельные счета.</span> : payerOverridden ? null : inheritedPayerId ? <span className="form-hint">Подставлен из прибора.</span> : null}
+          {selectedTaskIds.length === 0 ? <span className="form-hint">Подставится из выбранной задачи.</span> : inheritedPayerIds.length > 1 ? <span className="form-hint">У выбранных задач разные плательщики — создайте отдельные счета.</span> : payerOverridden ? null : inheritedPayerId ? <span className="form-hint">Подставлен из задачи.</span> : null}
         </label>
         {payerOverridden ? <label>Почему другой плательщик *<AutoTextarea name="payerOverrideReason" required rows={2} /></label> : null}
       </div>
