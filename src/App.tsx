@@ -70,6 +70,7 @@ import { FileGallery, fileSizeLabel } from "./FileGallery.js";
 import { MAX_TASK_MAIL_REPLY, taskMailAttachmentFile, taskMailAttachmentProblem, taskMailAuthor, taskMailReplyAddress, taskMailReplySubject, taskMailReplyTemplates, taskMailReplyLost, taskMailReplyRefusal, taskMailReplyStatus } from "./task-mail.js";
 import { tasksAvailableForInvoice } from "./invoice-tasks.js";
 import { taskClientPlan, taskPayerIds } from "./task-client.js";
+import { ClientDevicePicker, ClientSiteField } from "./ClientDevicePicker.js";
 import { InvoiceCardPage } from "./InvoiceCardPage.js";
 import {
   EngineersPage as OperationsEngineersPage,
@@ -346,6 +347,9 @@ function TaskCreationForm({ open, equipment, sites, workTypes, engineers = [], c
   const [deviceMoved, setDeviceMoved] = useState(false);
   // Плательщик, выбранный руками; пусто — подставленный по прибору или клиенту.
   const [payerChoice, setPayerChoice] = useState("");
+  // С чего начать: с прибора или с клиента и нескольких его приборов (созвон 28.11).
+  const [startFrom, setStartFrom] = useState<"device" | "client">("device");
+  const [clientSiteId, setClientSiteId] = useState("");
   // Сроки по умолчанию: вызов сегодня, срочная до завтра, плановая за неделю. Их можно поменять.
   const plusDays = (days: number) => { const date = new Date(); date.setDate(date.getDate() + days); return todayIsoDate(date); };
   const [callDate, setCallDate] = useState(() => todayIsoDate());
@@ -435,6 +439,8 @@ function TaskCreationForm({ open, equipment, sites, workTypes, engineers = [], c
     setSiteContactId("");
     setDeviceMoved(false);
     setPayerChoice("");
+    setStartFrom("device");
+    setClientSiteId("");
     setPickingEquipment(true);
   }, [open]);
 
@@ -476,12 +482,14 @@ function TaskCreationForm({ open, equipment, sites, workTypes, engineers = [], c
 
   const contactById = (contactId: string) => contactChoices.find((item) => item.contactId === contactId);
   const clientContact = contactById(siteContactId);
+  // По клиенту площадка известна сразу, даже если людей на ней ещё не завели.
+  const clientSite = sites.find((item) => item.id === (startFrom === "client" ? clientSiteId : clientContact?.siteId));
   const clientPlan = taskClientPlan({
     device: selectedEquipment ?? {},
-    ...(clientContact ? { client: {
-      siteId: clientContact.siteId,
-      siteName: clientContact.siteName,
-      payerId: clientContact.payerId ?? sites.find((item) => item.id === clientContact.siteId)?.payers.find((item) => item.isActive)?.id
+    ...(clientSite ? { client: {
+      siteId: clientSite.id,
+      siteName: clientSite.name,
+      payerId: clientContact?.payerId ?? clientSite.payers.find((item) => item.isActive)?.id
     } } : {}),
     payerId: payerChoice,
     deviceMoved
@@ -493,6 +501,32 @@ function TaskCreationForm({ open, equipment, sites, workTypes, engineers = [], c
     if (selectedEquipment?.payerId && selectedEquipment.payer) names.set(selectedEquipment.payerId, selectedEquipment.payer);
     return [...names].map(([id, name]) => ({ id, name })).sort((left, right) => left.name.localeCompare(right.name, "ru"));
   }, [sites, selectedEquipment?.payerId, selectedEquipment?.payer]);
+
+  // Все приборы задачи по порядку: первый — основной.
+  const taskDevices = selectedEquipment ? [selectedEquipment, ...extraEquipment.filter((device) => device.id !== selectedEquipment.id)] : [];
+  const changeClientDevices = (devices: readonly EquipmentApiRecord[]) => {
+    const [main, ...rest] = devices;
+    setCreatedEquipment(main ?? null);
+    setEquipmentId(main?.id ?? "");
+    setExtraEquipment(rest);
+    setPickingEquipment(!main);
+    setPayerChoice("");
+  };
+  const selectClientSite = (siteId: string) => {
+    changeClientDevices([]);
+    setClientSiteId(siteId);
+    setInitiatorContactId("");
+    setSiteContactId((contactChoices.find((item) => item.siteId === siteId && item.isPrimary) ?? contactChoices.find((item) => item.siteId === siteId))?.contactId ?? "");
+  };
+  const changeStart = (next: "device" | "client") => {
+    if (next === startFrom) return;
+    setStartFrom(next);
+    // Если прибор уже выбран, при переходе к клиенту оставляем его площадку.
+    const siteId = next === "client" ? selectedEquipment?.siteId ?? "" : "";
+    setAddingExtraEquipment(false);
+    setDeviceMoved(false);
+    selectClientSite(siteId);
+  };
 
   const selectClient = (contactId: string) => {
     const choice = contactById(contactId);
@@ -523,6 +557,8 @@ function TaskCreationForm({ open, equipment, sites, workTypes, engineers = [], c
     const data = new FormData(event.currentTarget);
     const title = String(data.get("title") ?? "").trim();
     if (!title) return fail("Укажите название задачи");
+    if (startFrom === "client" && !clientSiteId) return fail("Выберите площадку клиента");
+    if (startFrom === "client" && !selectedEquipment) return fail("Отметьте хотя бы один прибор клиента");
     if (!selectedEquipment) {
       // Открываем список приборов сразу, чтобы было понятно, где выбирать.
       document.querySelector<HTMLInputElement>("input[aria-label=\"Поиск прибора\"]")?.focus();
@@ -596,15 +632,21 @@ function TaskCreationForm({ open, equipment, sites, workTypes, engineers = [], c
     }
   };
 
-  const contactPlaceholder = !selectedEquipment
-    ? "Сначала выберите прибор"
-    : contactChoices.length === 0
-      ? "Нет людей в справочнике «Клиенты»"
+  const clientReady = startFrom === "client" ? Boolean(clientSiteId) : Boolean(selectedEquipment);
+  const shownContacts = startFrom === "client" ? contactChoices.filter((item) => item.siteId === clientSiteId) : contactChoices;
+  const contactPlaceholder = !clientReady
+    ? startFrom === "client" ? "Сначала выберите площадку" : "Сначала выберите прибор"
+    : shownContacts.length === 0
+      ? startFrom === "client" ? "На площадке нет людей" : "Нет людей в справочнике «Клиенты»"
       : "Не выбран";
+  // Список людей меняется вместе с площадкой: без пересоздания поле сбрасывает подставленного человека.
+  const contactsKey = startFrom === "client" ? `site-${clientSiteId}` : "device";
+  const devicePayers = new Set(taskDevices.map((device) => device.payerId).filter(Boolean));
 
   // Сначала люди с площадки прибора. Человек с другой площадки меняет только задачу (созвон 28.11).
-  const orderedContacts = [...contactChoices].sort((left, right) => Number(left.siteId !== selectedEquipment?.siteId) - Number(right.siteId !== selectedEquipment?.siteId));
+  const orderedContacts = [...shownContacts].sort((left, right) => Number(left.siteId !== selectedEquipment?.siteId) - Number(right.siteId !== selectedEquipment?.siteId));
   const contactLabel = (person: (typeof contactChoices)[number]) => {
+    if (startFrom === "client") return person.fullName;
     const base = showSiteInContactLabel ? `${person.fullName} · ${person.siteName}` : person.fullName;
     return selectedEquipment?.siteId && person.siteId !== selectedEquipment.siteId ? `${base} (другая площадка)` : base;
   };
@@ -615,9 +657,7 @@ function TaskCreationForm({ open, equipment, sites, workTypes, engineers = [], c
     if (!periodTouched) { setPeriodFrom(todayIsoDate()); setPeriodTo(plusDays(urgent ? 1 : 7)); }
   };
 
-  return <DialogForm busy={busy} description={mail ? "Поля заполнены по письму. Проверьте их: после создания клиенту уйдёт автоответ с номером заявки." : "Выберите прибор, и клиент с плательщиком подставятся сами. Поля со звёздочкой обязательны."} asPage backLabel={mail ? "К письмам" : "К задачам"} onOpenChange={onOpenChange} onSubmit={submit} open={open} size="lg" submitLabel="Создать задачу" title={mail ? "Задача из письма" : "Новая задача"}>
-      {mail ? <MailSourcePanel mail={mail} /> : null}
-      <h3 className="task-form-step field-wide"><span>1</span>Прибор</h3>
+  const deviceFields = <>
       <div className="equipment-picker field-wide">
         <span className="equipment-picker__label">Прибор *</span>
         {selectedEquipment && !pickingEquipment ? (
@@ -639,10 +679,12 @@ function TaskCreationForm({ open, equipment, sites, workTypes, engineers = [], c
         onChange={setExtraEquipment}
         selected={extraEquipment}
       /> : null}
-      <h3 className="task-form-step field-wide"><span>2</span>Клиент</h3>
-      <label className="field-wide field-pair">Клиент (контакт на площадке)
+  </>;
+  const clientFields = <>
+      <label className="field-wide field-pair">{startFrom === "client" ? "Контакт на площадке" : "Клиент (контакт на площадке)"}
         <Select
-          disabled={!selectedEquipment || contactChoices.length === 0}
+          key={contactsKey}
+          disabled={!clientReady || shownContacts.length === 0}
           onChange={(event) => selectClient(event.target.value)}
           value={siteContactId}
         >
@@ -656,7 +698,8 @@ function TaskCreationForm({ open, equipment, sites, workTypes, engineers = [], c
       </label>
       <label className="field-wide field-pair">Кто обратился
         <Select
-          disabled={!selectedEquipment || contactChoices.length === 0}
+          key={contactsKey}
+          disabled={!clientReady || shownContacts.length === 0}
           onChange={(event) => selectInitiator(event.target.value)}
           value={initiatorContactId}
         >
@@ -669,16 +712,37 @@ function TaskCreationForm({ open, equipment, sites, workTypes, engineers = [], c
         </Select>
       </label>
       <label className="field-wide field-pair">Плательщик
-        <Select disabled={!selectedEquipment} onChange={(event) => setPayerChoice(event.target.value)} value={clientPlan.payerId ?? ""}>
-          <option disabled value="">{selectedEquipment ? "Не выбран" : "Сначала выберите прибор"}</option>
+        <Select disabled={!clientReady} onChange={(event) => setPayerChoice(event.target.value)} value={clientPlan.payerId ?? ""}>
+          <option disabled value="">{clientReady ? "Не выбран" : contactPlaceholder}</option>
           {payerOptions.map((payer) => <option key={payer.id} value={payer.id}>{payer.name}</option>)}
         </Select>
       </label>
       {clientPlan.needsReason ? <label className="field-wide field-pair">Почему другой плательщик *<input maxLength={300} name="payerOverrideReason" required /></label> : null}
       {clientPlan.otherSite ? <label className="field-check field-wide task-device-moved">
         <input checked={deviceMoved} onChange={(event) => { setDeviceMoved(event.target.checked); setPayerChoice(""); }} type="checkbox" />
-        <span>Прибор переехал на эту площадку<small>{deviceMoved ? "При создании задачи прибор будет перенесён, это останется в его истории" : `Без отметки прибор останется на площадке «${selectedEquipment?.site ?? "—"}», другой будет только задача`}</small></span>
+        <span>Прибор переехал на эту площадку<small>{deviceMoved ? "При создании задачи прибор будет перенесён, это останется в его истории" : `Без отметки прибор останется на площадке «${selectedEquipment?.site ?? "—"}», клиент изменится только в задаче`}</small></span>
       </label> : null}
+  </>;
+
+  return <DialogForm busy={busy} description={mail ? "Поля заполнены по письму. Проверьте их: после создания клиенту уйдёт автоответ с номером заявки." : "Выберите прибор, и клиент с плательщиком подставятся сами. Поля со звёздочкой обязательны."} asPage backLabel={mail ? "К письмам" : "К задачам"} onOpenChange={onOpenChange} onSubmit={submit} open={open} size="lg" submitLabel="Создать задачу" title={mail ? "Задача из письма" : "Новая задача"}>
+      {mail ? <MailSourcePanel mail={mail} /> : null}
+      <div className="task-form-start field-wide">
+        <ViewSwitch items={[{ value: "device", label: "По прибору" }, { value: "client", label: "По клиенту" }]} label="С чего начать задачу" onValueChange={changeStart} value={startFrom} />
+        <span>{startFrom === "client" ? "Одна задача на несколько приборов клиента" : "Прибор, и клиент подставится сам"}</span>
+      </div>
+      {startFrom === "client" ? <>
+        <h3 className="task-form-step field-wide"><span>1</span>Клиент</h3>
+        <ClientSiteField onChange={selectClientSite} sites={sites} value={clientSiteId} />
+        {clientFields}
+        <h3 className="task-form-step field-wide"><span>2</span>Приборы</h3>
+        <ClientDevicePicker onChange={changeClientDevices} selected={taskDevices} siteId={clientSiteId} />
+        {devicePayers.size > 1 ? <p className="form-hint form-hint--warning field-wide">У выбранных приборов разные плательщики. В задаче будет один, он указан в поле «Плательщик».</p> : null}
+      </> : <>
+        <h3 className="task-form-step field-wide"><span>1</span>Прибор</h3>
+        {deviceFields}
+        <h3 className="task-form-step field-wide"><span>2</span>Клиент</h3>
+        {clientFields}
+      </>}
       <h3 className="task-form-step field-wide"><span>3</span>Что сделать</h3>
       <label className="field-wide field-pair">Название задачи *<input defaultValue={initialTitle} maxLength={200} name="title" placeholder="Например, не включается анализатор" required /></label>
       <WorkTypesPicker onChange={changeWorkTypes} options={activeWorkTypes.map((item) => ({ value: item.code ?? item.id, label: item.name }))} value={selectedWorkTypes} />
@@ -1608,7 +1672,7 @@ export function TaskCard({ card, workTypes = [], onBack, onChanged, onOpenRelate
             {task.initiator?.fullName || task.initiatorName ? <div><dt>Обратился</dt><dd>{task.initiator?.fullName ?? task.initiatorName}</dd></div> : null}
             {/* Менеджер-инициатор, подавший задачу со своего экрана (встреча 19.11: координатор видит, от кого задача). */}
             {task.initiatorUser ? <div><dt>Инициатор</dt><dd>{task.initiatorUser.fullName}</dd></div> : null}
-            {showFinance && task.customer?.payerName ? <div><dt>Плательщик</dt><dd>{task.customer.payerName}</dd></div> : null}
+            {(showFinance || canManageTask) && task.customer?.payerName ? <div><dt>Плательщик</dt><dd>{task.customer.payerName}</dd></div> : null}
             {showFinance && (task.contractNumber || task.contractId) ? <div><dt>Договор</dt><dd>{task.contractNumber ?? task.contractId}</dd></div> : null}
             {/* Связанные задачи и план ТО — во второй колонке, без третьей полупустой (UI/UX-разбор 19.11). */}
             {task.primaryTaskId ? <div><dt>Первичная</dt><dd><button className="text-button" onClick={() => void onOpenRelated(task.primaryTaskId!)} type="button">{task.primaryTaskNumber ?? task.primaryTaskId}</button></dd></div> : null}

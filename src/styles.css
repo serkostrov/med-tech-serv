@@ -8070,6 +8070,12 @@ td .resource-state {
   font-size: 12px;
 }
 
+/* Новая задача: с прибора или с клиента */
+.task-form-start { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.task-form-start > span { color: var(--color-muted); font-size: 12px; line-height: 1.45; }
+.client-devices { display: grid; gap: 8px; }
+.client-devices__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+
 /* Отметка «Прибор переехал»: пояснение под подписью, а не в одну строку с ней */
 .dialog-form .task-device-moved { align-self: start; align-items: flex-start; min-height: 0; }
 .task-device-moved input { flex: none; margin-top: 2px; }
